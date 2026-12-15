@@ -6,6 +6,8 @@ var tuning: GameTuning
 var camera: Camera3D
 ## 테스트용 자동 이동 (명령줄 --autopilot)
 var autopilot := false
+## autopilot일 때 우선 따라갈 X좌표 (보급 상자 등). null이면 좌우 왕복.
+var autopilot_target: Variant = null
 
 var _time := 0.0
 
@@ -21,7 +23,8 @@ func update_move(delta: float) -> void:
 	var half := tuning.field_width * 0.5 - 0.4
 	var step := tuning.move_speed * delta
 	if autopilot:
-		position.x = move_toward(position.x, sin(_time * 0.8) * half, step)
+		var goal: float = autopilot_target if autopilot_target != null else sin(_time * 0.8) * half
+		position.x = move_toward(position.x, goal, step)
 	else:
 		var dir := Input.get_axis("move_left", "move_right")
 		if dir != 0.0:

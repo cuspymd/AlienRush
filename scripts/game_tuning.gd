@@ -36,3 +36,15 @@ extends Resource
 @export var tracking_ratio := 0.08
 @export var shield_ratio := 0.05
 @export var wave_break := 3.0
+
+@export_group("Supply crate (2.4)")
+## 스테이지 전체 동안 나오는 상자 수. 스폰된 적 수 기준으로 고르게 배치한다.
+@export var crates_per_stage := 4
+## 권총(초당 6발) 기준 약 2초 집중 사격
+@export var crate_hits := 12
+@export var crate_speed := 1.2
+@export var crate_heal := 5
+
+@export_group("Temporary upgrades")
+@export var upgrade_fire_rate_mult := 1.25
+@export var multishot_spacing := 0.5

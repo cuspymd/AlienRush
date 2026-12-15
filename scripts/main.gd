@@ -8,10 +8,15 @@ extends Node3D
 ##   --log-stats          1초마다 FPS와 개체 수 출력
 ##   --quit-after=SEC     SEC초 후 종료
 ##   --screenshot=PATH    종료 직전 화면을 PNG로 저장 (--quit-after와 함께)
+##   --crate-now          시작하자마자 중앙에 보급 상자 하나 스폰
+##   --hold-choice        autopilot이어도 보상을 자동 선택하지 않음 (선택 화면 캡처용)
 
-enum State { PLAYING, WAVE_BREAK, GAME_OVER, VICTORY }
+enum State { PLAYING, WAVE_BREAK, CHOOSING, GAME_OVER, VICTORY }
+enum Reward { HEAL, FIRE_RATE, MULTI_SHOT, PIERCE }
 
 const GRID_CELL := 1.0
+const UPGRADE_POOL := [Reward.FIRE_RATE, Reward.MULTI_SHOT, Reward.PIERCE]
+const AUTO_CHOOSE_DELAY := 0.6
 
 @export var tuning: GameTuning
 
@@ -29,6 +34,25 @@ var _shake := 0.0
 var _elapsed := 0.0
 var _rng := RandomNumberGenerator.new()
 
+# 보급 상자
+var _crates: Array[SupplyCrate] = []
+var _crate_thresholds := PackedInt32Array()
+var _next_crate := 0
+var _spawned_total := 0
+var _crate_id := 0
+
+# 임시 강화 (스테이지 시작 시 초기화)
+var _fire_rate_mult := 1.0
+var _extra_shots := 0
+var _extra_pierce := 0
+
+# 보상 선택
+var _choices: Array[int] = []
+var _resume_state := State.PLAYING
+var _choice_timer := 0.0
+var _choice_ui: Control
+var _choice_buttons: Array[Button] = []
+
 ## 적을 X축 칸으로 나눈 공간 격자. 칸마다 적 인덱스 목록.
 var _grid: Array[Array] = []
 var _grid_cols := 0
@@ -40,6 +64,8 @@ var _log_stats := false
 var _quit_after := -1.0
 var _screenshot_path := ""
 var _stats_timer := 0.0
+var _crate_now := false
+var _hold_choice := false
 
 @onready var player: Player = $Player
 @onready var enemies: EnemySwarm = $EnemySwarm
@@ -58,6 +84,7 @@ func _ready() -> void:
 	_grid_cols = int(ceil(tuning.field_width / GRID_CELL)) + 2
 	for c in _grid_cols:
 		_grid.append([])
+	_build_choice_ui()
 	_start_game()
 
 
@@ -69,13 +96,17 @@ func _process(delta: float) -> void:
 	if state == State.GAME_OVER or state == State.VICTORY:
 		if Input.is_action_just_pressed("restart"):
 			_start_game()
+	elif state == State.CHOOSING:
+		_update_choosing(delta)
 	else:
+		player.autopilot_target = _crates[0].position.x if not _crates.is_empty() else null
 		player.update_move(delta)
 		if state == State.PLAYING:
 			_update_spawning(delta)
 		_update_firing(delta)
 		bullets.advance(delta, tuning.bullet_speed, tuning.spawn_z - 3.0)
 		enemies.advance(delta, player.position.x, tuning.move_speed * tuning.tracking_lateral_ratio)
+		_update_crates(delta)
 		_resolve_bullet_hits()
 		_resolve_enemy_reach()
 		_update_wave_state(delta)
@@ -86,6 +117,13 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if state == State.CHOOSING:
+		var key := event as InputEventKey
+		if key != null and key.pressed and not key.echo:
+			var index := key.physical_keycode - KEY_1
+			if index >= 0 and index < _choices.size():
+				_apply_choice(index)
+		return
 	if state != State.GAME_OVER and state != State.VICTORY:
 		return
 	var mb := event as InputEventMouseButton
@@ -104,7 +142,14 @@ func _start_game() -> void:
 	_stun_timer = 0.0
 	_fire_timer = 0.0
 	player.position.x = 0.0
+	_fire_rate_mult = 1.0
+	_extra_shots = 0
+	_extra_pierce = 0
+	_reset_crates()
+	_hide_choice()
 	_begin_wave()
+	if _crate_now:
+		_spawn_crate(0.0, -12.0)
 	var half := tuning.field_width * 0.5 - 0.4
 	for i in _stress:
 		enemies.spawn(EnemyTypes.JELLY, _rng.randf_range(-half, half), _rng.randf_range(tuning.spawn_z, -8.0))
@@ -144,6 +189,10 @@ func _update_spawning(delta: float) -> void:
 			var z := tuning.spawn_z - _rng.randf_range(0.0, 1.5)
 			enemies.spawn(_pick_type(), x, z)
 		to_spawn -= n
+		_spawned_total += n
+		while _next_crate < _crate_thresholds.size() and _spawned_total >= _crate_thresholds[_next_crate]:
+			_next_crate += 1
+			_spawn_crate(_rng.randf_range(-half + 0.8, half - 0.8), tuning.spawn_z)
 
 
 func _pick_type() -> int:
@@ -159,11 +208,18 @@ func _update_firing(delta: float) -> void:
 	if _stun_timer > 0.0:
 		_stun_timer -= delta
 		return
-	var interval := 1.0 / tuning.fire_rate
+	var interval := 1.0 / (tuning.fire_rate * _fire_rate_mult)
+	var shots := 1 + _extra_shots
+	var pierce := tuning.bullet_pierce + _extra_pierce
+	var half := tuning.field_width * 0.5
+	var z := tuning.player_z + tuning.muzzle_offset_z
 	_fire_timer = maxf(_fire_timer - delta, -interval)
 	while _fire_timer <= 0.0:
 		_fire_timer += interval
-		bullets.spawn(player.position.x, tuning.player_z + tuning.muzzle_offset_z, tuning.bullet_pierce)
+		# 여러 발이면 플레이어 중심으로 나란히 쏜다
+		for s in shots:
+			var offset := (float(s) - float(shots - 1) * 0.5) * tuning.multishot_spacing
+			bullets.spawn(clampf(player.position.x + offset, -half, half), z, pierce)
 
 
 func _damage_line(amount: int) -> void:
@@ -173,6 +229,159 @@ func _damage_line(amount: int) -> void:
 	hp = maxi(hp - amount, 0)
 	if hp == 0:
 		state = State.GAME_OVER
+		_hide_choice()
+
+
+# --- 보급 상자 (기획서 2.4) ---------------------------------------------------
+
+func _reset_crates() -> void:
+	for crate in _crates:
+		crate.queue_free()
+	_crates.clear()
+	_spawned_total = 0
+	_next_crate = 0
+	# 스테이지 전체 적 수를 (상자 수 + 1)등분한 지점마다 상자를 낸다
+	var total := 0
+	for size in tuning.wave_sizes:
+		total += size
+	_crate_thresholds = PackedInt32Array()
+	for k in tuning.crates_per_stage:
+		_crate_thresholds.append(int(total * (k + 1) / float(tuning.crates_per_stage + 1)))
+
+
+func _spawn_crate(x: float, z: float) -> void:
+	_crate_id += 1
+	var crate := SupplyCrate.new()
+	# 적 ID(양수)와 겹치지 않게 음수 ID를 쓴다. 관통탄 중복 타격 방지용.
+	crate.setup(tuning.crate_hits, -_crate_id)
+	crate.position = Vector3(x, 0.0, z)
+	add_child(crate)
+	_crates.append(crate)
+	print("[crate] spawned x=%.1f" % x)
+
+
+## 상자는 천천히 내려오고, 방어선에 닿으면 피해 없이 사라진다
+func _update_crates(delta: float) -> void:
+	for i in range(_crates.size() - 1, -1, -1):
+		var crate := _crates[i]
+		crate.position.z += tuning.crate_speed * delta
+		if crate.position.z >= tuning.defense_z:
+			crate.queue_free()
+			_crates.remove_at(i)
+			print("[crate] missed")
+
+
+func _open_crate(crate: SupplyCrate) -> void:
+	_crates.erase(crate)
+	crate.queue_free()
+	print("[crate] opened")
+	_show_choice()
+
+
+# --- 보상 선택 ---------------------------------------------------------------
+# 선택 화면이 떠 있는 동안 게임 시뮬레이션은 멈춘다.
+
+var _pending_choices := 0
+
+
+func _build_choice_ui() -> void:
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.55)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_choice_ui = dim
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.add_child(center)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 24)
+	center.add_child(box)
+
+	var title := Label.new()
+	title.text = "SUPPLY!"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_constant_override("outline_size", 10)
+	title.add_theme_color_override("font_outline_color", Color.BLACK)
+	box.add_child(title)
+
+	for i in 3:
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(560, 110)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 34)
+		btn.pressed.connect(_apply_choice.bind(i))
+		box.add_child(btn)
+		_choice_buttons.append(btn)
+
+	$HUD.add_child(dim)
+	dim.visible = false
+
+
+func _show_choice() -> void:
+	if state == State.CHOOSING:
+		# 같은 프레임에 상자 두 개가 열린 경우 다음 선택으로 미룬다
+		_pending_choices += 1
+		return
+	# HP 회복은 항상, 나머지 두 칸은 강화 풀에서 무작위로 고른다
+	var pool := UPGRADE_POOL.duplicate()
+	pool.shuffle()
+	_choices = [Reward.HEAL, pool[0], pool[1]]
+	for i in _choice_buttons.size():
+		_choice_buttons[i].text = "%d.  %s" % [i + 1, _reward_text(_choices[i])]
+	_resume_state = state
+	state = State.CHOOSING
+	_choice_timer = 0.0
+	_choice_ui.visible = true
+
+
+func _hide_choice() -> void:
+	_pending_choices = 0
+	if _choice_ui != null:
+		_choice_ui.visible = false
+
+
+func _reward_text(reward: int) -> String:
+	match reward:
+		Reward.HEAL:
+			return "HP +%d   (%d / %d)" % [tuning.crate_heal, hp, tuning.base_hp]
+		Reward.FIRE_RATE:
+			return "Fire rate +%d%%" % roundi((tuning.upgrade_fire_rate_mult - 1.0) * 100.0)
+		Reward.MULTI_SHOT:
+			return "Bullets +1   (%d -> %d)" % [1 + _extra_shots, 2 + _extra_shots]
+		Reward.PIERCE:
+			return "Pierce +1   (%d -> %d)" % [tuning.bullet_pierce + _extra_pierce, tuning.bullet_pierce + _extra_pierce + 1]
+	return "?"
+
+
+func _apply_choice(index: int) -> void:
+	if state != State.CHOOSING or index < 0 or index >= _choices.size():
+		return
+	var reward := _choices[index]
+	match reward:
+		Reward.HEAL:
+			hp = mini(hp + tuning.crate_heal, tuning.base_hp)
+		Reward.FIRE_RATE:
+			_fire_rate_mult *= tuning.upgrade_fire_rate_mult
+		Reward.MULTI_SHOT:
+			_extra_shots += 1
+		Reward.PIERCE:
+			_extra_pierce += 1
+	print("[choice] ", Reward.keys()[reward])
+	var pending := _pending_choices
+	_hide_choice()
+	state = _resume_state
+	if pending > 0:
+		_show_choice()
+		_pending_choices = pending - 1
+
+
+func _update_choosing(delta: float) -> void:
+	if player.autopilot and not _hold_choice:
+		_choice_timer += delta
+		if _choice_timer >= AUTO_CHOOSE_DELAY:
+			_apply_choice(_rng.randi_range(0, _choices.size() - 1))
 
 
 # --- 충돌 --------------------------------------------------------------------
@@ -220,15 +429,33 @@ func _resolve_bullet_hits() -> void:
 				if ez > best_z:
 					best_z = ez
 					best = e
-		if best < 0:
+		# 보급 상자도 같은 방식으로 판정하고, 적보다 앞에 있으면 상자를 맞힌다
+		var hit_crate: SupplyCrate = null
+		for crate in _crates:
+			if crate.id == skip_id or absf(crate.position.x - bx) > br + crate.half_width:
+				continue
+			var cz := crate.position.z
+			if cz < z_new - crate.half_depth or cz > z_old + crate.half_depth:
+				continue
+			if cz > best_z:
+				best_z = cz
+				hit_crate = crate
+		var target_id := 0
+		if hit_crate != null:
+			target_id = hit_crate.id
+			if hit_crate.hit():
+				_open_crate(hit_crate)
+		elif best >= 0:
+			target_id = eids[best]
+			if enemies.damage(best, tuning.bullet_damage):
+				kills += 1
+			# damage()가 enemies.hps를 바꾸므로 지역 사본을 갱신한다.
+			ehps = enemies.hps
+		else:
 			b += 1
 			continue
-		if enemies.damage(best, tuning.bullet_damage):
-			kills += 1
-		# damage()가 enemies.hps를 바꾸므로 지역 사본을 갱신한다.
-		ehps = enemies.hps
 		if bullets.pierce[b] > 0:
-			bullets.consume_pierce(b, eids[best])
+			bullets.consume_pierce(b, target_id)
 			b += 1
 		else:
 			bullets.remove_at(b)
@@ -265,9 +492,10 @@ func _update_shake(delta: float) -> void:
 
 
 func _update_hud() -> void:
-	stats_label.text = "HP %d / %d\nWave %d / %d   Kills %d\nEnemies %d  Bullets %d  FPS %d" % [
+	stats_label.text = "HP %d / %d\nWave %d / %d   Kills %d\nFire x%.2f  Shots %d  Pierce %d\nEnemies %d  Bullets %d  FPS %d" % [
 		hp, tuning.base_hp,
 		wave_index + 1, tuning.wave_sizes.size(), kills,
+		_fire_rate_mult, 1 + _extra_shots, tuning.bullet_pierce + _extra_pierce,
 		enemies.count, bullets.count, Engine.get_frames_per_second(),
 	]
 	match state:
@@ -277,6 +505,8 @@ func _update_hud() -> void:
 			center_label.text = "STAGE CLEAR\n\nR / Click to restart"
 		State.WAVE_BREAK:
 			center_label.text = "WAVE %d" % (wave_index + 2)
+		State.CHOOSING:
+			center_label.text = ""
 		_:
 			center_label.text = "JAMMED!" if _stun_timer > 0.0 else ""
 
@@ -306,6 +536,10 @@ func _parse_dev_args() -> void:
 			player.autopilot = true
 		elif arg == "--god":
 			_god = true
+		elif arg == "--crate-now":
+			_crate_now = true
+		elif arg == "--hold-choice":
+			_hold_choice = true
 		elif arg == "--log-stats":
 			_log_stats = true
 		elif arg.begins_with("--stress="):

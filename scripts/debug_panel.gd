@@ -5,6 +5,8 @@ extends PanelContainer
 ## 쉼표 구분 입력칸으로, 나머지는 읽기 전용으로 자동 생성한다. 튜닝값을 추가하면
 ## 이 파일을 고치지 않아도 패널에 나타난다.
 ## 기본값에서 바뀐 항목은 이름이 노란색으로 표시된다.
+## 그룹(@export_group)마다 머리글을 눌러 접고 펼친다. 처음에는 모두 접혀 있고,
+## 접힌 그룹에 바뀐 값이 있으면 머리글에 개수가 표시된다.
 
 const SAVE_PATH := "user://tuning.tres"
 const PANEL_WIDTH := 420.0
@@ -20,9 +22,17 @@ var save_path := SAVE_PATH
 var _defaults: GameTuning
 ## 속성 이름 -> { "label", "slider", "spin" } 또는 { "label", "edit" }
 var _rows := {}
+## 그룹 이름 -> { "button": Button, "box": VBoxContainer, "props": Array[String] }
+var _groups := {}
+## 속성 이름 -> 그룹 이름
+var _group_of := {}
+## 지금 만드는 항목을 넣을 컨테이너 (그룹 상자 또는 목록 자체)
+var _target: VBoxContainer
+var _current_group := ""
 var _syncing := false
 var _actions: HFlowContainer
 var _list: VBoxContainer
+var _scroll: ScrollContainer
 var _status: Label
 
 
@@ -51,6 +61,19 @@ func add_toggle(text: String, callback: Callable, initial := false) -> Button:
 
 func set_status(text: String) -> void:
 	_status.text = text
+	_queue_fit()
+
+
+func is_group_open(group: String) -> bool:
+	return _groups.has(group) and (_groups[group].box as VBoxContainer).visible
+
+
+func set_group_open(group: String, open: bool) -> void:
+	if not _groups.has(group):
+		return
+	(_groups[group].box as VBoxContainer).visible = open
+	_update_group_header(group)
+	_queue_fit()
 
 
 # --- UI 구성 -----------------------------------------------------------------
@@ -68,11 +91,11 @@ func _build() -> void:
 	panel_theme.default_font_size = 18
 	theme = panel_theme
 
-	# 화면 오른쪽에 세로로 붙인다
+	# 화면 오른쪽 위에 붙이고, 높이는 펼친 내용에 맞춘다 (_fit_height)
 	anchor_left = 1.0
 	anchor_right = 1.0
 	anchor_top = 0.0
-	anchor_bottom = 1.0
+	anchor_bottom = 0.0
 	offset_left = -PANEL_WIDTH
 	offset_right = 0.0
 	offset_top = 0.0
@@ -99,17 +122,40 @@ func _build() -> void:
 	_status.text = "HP, wave_sizes, crates_per_stage: applied on Restart"
 	root.add_child(_status)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root.add_child(scroll)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(_scroll)
 
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_list)
+	_scroll.add_child(_list)
+	_target = _list
 
 	_build_rows()
 	_refresh_all()
+	visibility_changed.connect(_queue_fit)
+	# 버튼 줄(HFlow)과 상태 문구는 폭이 정해진 뒤에야 높이가 확정되므로,
+	# 최소 크기가 바뀔 때마다 다시 맞춘다
+	for c: Control in [_actions, _status, _list]:
+		c.minimum_size_changed.connect(_queue_fit)
+	_queue_fit()
+
+
+func _queue_fit() -> void:
+	_fit_height.call_deferred()
+
+
+## 패널 높이를 내용에 맞춘다. 펼친 항목이 화면보다 길면 목록 부분만 스크롤된다.
+func _fit_height() -> void:
+	if not is_inside_tree():
+		return
+	var screen_h := get_viewport_rect().size.y
+	_scroll.custom_minimum_size.y = 0.0
+	var base_h := get_combined_minimum_size().y
+	var list_h := _list.get_combined_minimum_size().y
+	var scroll_h := clampf(list_h, 0.0, maxf(screen_h - base_h, 0.0))
+	_scroll.custom_minimum_size.y = scroll_h
+	offset_bottom = offset_top + base_h + scroll_h
 
 
 func _build_rows() -> void:
@@ -135,12 +181,48 @@ func _build_rows() -> void:
 			_add_readonly_row(prop)
 
 
-func _add_header(text: String) -> void:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", 19)
-	label.add_theme_color_override("font_color", HEADER_COLOR)
-	_list.add_child(label)
+## 접을 수 있는 그룹을 만들고, 이후 항목이 이 그룹 상자에 들어가게 한다.
+func _add_header(group: String) -> void:
+	var btn := Button.new()
+	btn.flat = true
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.add_theme_font_size_override("font_size", 20)
+	for state_color in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		btn.add_theme_color_override(state_color, HEADER_COLOR)
+	_list.add_child(btn)
+
+	var box := VBoxContainer.new()
+	box.visible = false
+	_list.add_child(box)
+
+	_groups[group] = {"button": btn, "box": box, "props": []}
+	btn.pressed.connect(func() -> void: set_group_open(group, not box.visible))
+	_target = box
+	_current_group = group
+	_update_group_header(group)
+
+
+## 머리글: 접힘 표시(+/-), 그룹 이름, 기본값과 다른 항목 수
+func _update_group_header(group: String) -> void:
+	var g: Dictionary = _groups[group]
+	var changed := 0
+	for prop: String in g.props:
+		if _is_changed(prop):
+			changed += 1
+	var mark := "-" if (g.box as VBoxContainer).visible else "+"
+	var text := "%s  %s" % [mark, group]
+	if changed > 0:
+		text += "   (%d changed)" % changed
+	(g.button as Button).text = text
+
+
+## 지금 만드는 항목을 현재 그룹에 등록하고 그 그룹 상자에 넣는다.
+func _add_row(prop: String, row: Control) -> void:
+	_target.add_child(row)
+	if _current_group != "":
+		(_groups[_current_group].props as Array).append(prop)
+		_group_of[prop] = _current_group
 
 
 func _add_range_row(prop: String, hint: String, is_int: bool) -> void:
@@ -187,7 +269,7 @@ func _add_range_row(prop: String, hint: String, is_int: bool) -> void:
 		_syncing = false
 		_set_value(prop, v, is_int))
 
-	_list.add_child(row)
+	_add_row(prop, row)
 	_rows[prop] = {"label": label, "slider": slider, "spin": spin}
 
 
@@ -203,7 +285,7 @@ func _add_array_row(prop: String) -> void:
 		_set_array(prop, text)
 		edit.release_focus())
 	edit.focus_exited.connect(func() -> void: _set_array(prop, edit.text))
-	_list.add_child(row)
+	_add_row(prop, row)
 	_rows[prop] = {"label": label, "edit": edit}
 
 
@@ -216,7 +298,7 @@ func _add_readonly_row(prop: String) -> void:
 	value.text = str(tuning.get(prop))
 	value.add_theme_color_override("font_color", Color(0.5, 0.52, 0.58))
 	row.add_child(value)
-	_list.add_child(row)
+	_add_row(prop, row)
 
 
 func _make_name_label(prop: String) -> Label:
@@ -290,6 +372,8 @@ func _is_changed(prop: String) -> bool:
 func _update_label_color(prop: String) -> void:
 	var label: Label = _rows[prop].label
 	label.add_theme_color_override("font_color", CHANGED_COLOR if _is_changed(prop) else NORMAL_COLOR)
+	if _group_of.has(prop):
+		_update_group_header(_group_of[prop])
 
 
 # --- 저장, 불러오기, 초기화, 복사 ---------------------------------------------

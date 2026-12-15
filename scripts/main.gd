@@ -11,6 +11,7 @@ extends Node3D
 ##   --crate-now          시작하자마자 중앙에 보급 상자 하나 스폰
 ##   --hold-choice        autopilot이어도 보상을 자동 선택하지 않음 (선택 화면 캡처용)
 ##   --debug-panel        디버그 튜닝 패널을 연 상태로 시작
+##   --debug-group=NAME   튜닝 패널을 열고 NAME 그룹을 펼친 상태로 시작
 ##
 ## 디버그 튜닝 패널: F1 또는 ` 키, 또는 화면 오른쪽 위 TUNE 버튼.
 
@@ -75,6 +76,7 @@ var _debug_panel: DebugPanel
 var _tune_button: Button
 var _debug_paused := false
 var _debug_open_at_start := false
+var _debug_group_at_start := ""
 
 @onready var player: Player = $Player
 @onready var enemies: EnemySwarm = $EnemySwarm
@@ -408,6 +410,7 @@ func _build_debug_panel() -> void:
 	_debug_panel.add_button("+100 enemies", func() -> void: _spawn_burst(100))
 	_debug_panel.add_toggle("God", func(on: bool) -> void: _god = on, _god)
 	_debug_panel.visible = _debug_open_at_start
+	_debug_panel.set_group_open(_debug_group_at_start, true)
 
 	# 터치/마우스용 열기 버튼 (화면 오른쪽 위)
 	_tune_button = Button.new()
@@ -423,15 +426,30 @@ func _build_debug_panel() -> void:
 	_tune_button.pressed.connect(_toggle_debug_panel)
 	$HUD.add_child(_tune_button)
 	_tune_button.visible = not _debug_panel.visible
+	_apply_hud_layout()
 
 
 func _toggle_debug_panel() -> void:
 	_debug_panel.visible = not _debug_panel.visible
 	_tune_button.visible = not _debug_panel.visible
+	_apply_hud_layout()
 	if not _debug_panel.visible:
 		var focus := get_viewport().gui_get_focus_owner()
 		if focus != null:
 			focus.release_focus()
+
+
+## 패널이 열려 있으면 HUD를 패널 왼쪽 남은 영역에 맞춘다
+func _apply_hud_layout() -> void:
+	var open := _debug_panel.visible
+	var free_right := -DebugPanel.PANEL_WIDTH if open else 0.0
+	var screen_w := get_viewport().get_visible_rect().size.x
+	stats_label.offset_right = (screen_w - DebugPanel.PANEL_WIDTH - 12.0) if open else screen_w - 20.0
+	stats_label.offset_bottom = 230.0 if open else 160.0
+	stats_label.add_theme_font_size_override("font_size", 24 if open else 28)
+	# 가운데 안내 문구(GAME OVER 등)도 패널에 가리지 않게 남은 영역 가운데로 옮긴다
+	center_label.offset_right = free_right
+	center_label.add_theme_font_size_override("font_size", 40 if open else 56)
 
 
 func _is_pointer_over_debug_ui() -> bool:
@@ -564,12 +582,17 @@ func _update_shake(delta: float) -> void:
 
 
 func _update_hud() -> void:
-	stats_label.text = "HP %d / %d\nWave %d / %d   Kills %d\nFire x%.2f  Shots %d  Pierce %d\nEnemies %d  Bullets %d  FPS %d" % [
+	var values := [
 		hp, tuning.base_hp,
 		wave_index + 1, tuning.wave_sizes.size(), kills,
 		_fire_rate_mult, 1 + _extra_shots, tuning.bullet_pierce + _extra_pierce,
 		enemies.count, bullets.count, Engine.get_frames_per_second(),
 	]
+	if _debug_panel != null and _debug_panel.visible:
+		# 패널이 화면 오른쪽을 덮으므로 남은 왼쪽 폭에 맞게 줄을 나눈다
+		stats_label.text = "HP %d/%d\nWave %d/%d  Kills %d\nFire x%.2f\nShots %d  Pierce %d\nEnemies %d\nBullets %d  FPS %d" % values
+	else:
+		stats_label.text = "HP %d / %d\nWave %d / %d   Kills %d\nFire x%.2f  Shots %d  Pierce %d\nEnemies %d  Bullets %d  FPS %d" % values
 	match state:
 		State.GAME_OVER:
 			center_label.text = "GAME OVER\n\nR / Click to restart"
@@ -617,6 +640,9 @@ func _parse_dev_args() -> void:
 			_hold_choice = true
 		elif arg == "--debug-panel":
 			_debug_open_at_start = true
+		elif arg.begins_with("--debug-group="):
+			_debug_open_at_start = true
+			_debug_group_at_start = value
 		elif arg == "--log-stats":
 			_log_stats = true
 		elif arg.begins_with("--stress="):

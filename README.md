@@ -2,7 +2,7 @@
 
 캐주얼 3D 쿼터뷰 슈팅 디펜스 프로토타입. 기획서: [docs/alien-rush-plan.md](docs/alien-rush-plan.md)
 
-- 엔진: Godot 4.6.2 (Forward+)
+- 엔진: Godot 4.8 표준판 (Forward+, GDScript만 사용하므로 .NET판 불필요)
 - 화면: 세로 9:16 (기준 720×1280, PC 창 540×960)
 
 ## 실행

@@ -1,0 +1,235 @@
+class_name EnemySwarm
+extends Node3D
+## 데이터 지향 외계인 저장소. 적마다 노드를 만들지 않고 배열로 관리하며,
+## 종류별 MultiMesh 하나로 한 번에 그린다. 삭제는 마지막 원소와 교체(swap-remove).
+
+const CAPACITY := 4000
+const PUFF_CAPACITY := 512
+const PUFF_TIME := 0.18
+const FLASH_TIME := 0.08
+## 3D 변환 12 + 색상 4
+const STRIDE := 16
+
+var count := 0
+var xs := PackedFloat32Array()
+var zs := PackedFloat32Array()
+var hps := PackedFloat32Array()
+var flashes := PackedFloat32Array()
+var types := PackedInt32Array()
+## 교체 삭제로 인덱스가 바뀌어도 유지되는 고유 ID (관통탄 중복 타격 방지 등)
+var ids := PackedInt32Array()
+
+var _next_id := 1
+
+# 처치 연출(납작하게 퍼지며 사라짐)
+var _puff_count := 0
+var _puff_x := PackedFloat32Array()
+var _puff_z := PackedFloat32Array()
+var _puff_t := PackedFloat32Array()
+var _puff_type := PackedInt32Array()
+
+var _multimeshes: Array[MultiMesh] = []
+var _buffers: Array[PackedFloat32Array] = []
+
+
+func _ready() -> void:
+	xs.resize(CAPACITY)
+	zs.resize(CAPACITY)
+	hps.resize(CAPACITY)
+	flashes.resize(CAPACITY)
+	types.resize(CAPACITY)
+	ids.resize(CAPACITY)
+	_puff_x.resize(PUFF_CAPACITY)
+	_puff_z.resize(PUFF_CAPACITY)
+	_puff_t.resize(PUFF_CAPACITY)
+	_puff_type.resize(PUFF_CAPACITY)
+
+	for t in EnemyTypes.COUNT:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _make_mesh(t)
+		mm.instance_count = CAPACITY + PUFF_CAPACITY
+		mm.visible_instance_count = 0
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Render_%s" % EnemyTypes.NAMES[t]
+		mmi.multimesh = mm
+		add_child(mmi)
+		_multimeshes.append(mm)
+		var buf := PackedFloat32Array()
+		buf.resize((CAPACITY + PUFF_CAPACITY) * STRIDE)
+		_buffers.append(buf)
+
+
+func _make_mesh(t: int) -> Mesh:
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.55
+	var mesh: PrimitiveMesh
+	match t:
+		EnemyTypes.JELLY:
+			var sphere := SphereMesh.new()
+			sphere.radius = 0.35
+			sphere.height = 0.55
+			sphere.radial_segments = 12
+			sphere.rings = 6
+			mesh = sphere
+		EnemyTypes.SPEED:
+			var capsule := CapsuleMesh.new()
+			capsule.radius = 0.25
+			capsule.height = 0.8
+			capsule.radial_segments = 8
+			capsule.rings = 4
+			mesh = capsule
+		_:
+			var box := BoxMesh.new()
+			box.size = Vector3(1.1, 0.9, 0.45)
+			mesh = box
+	mesh.material = mat
+	return mesh
+
+
+func clear() -> void:
+	count = 0
+	_puff_count = 0
+
+
+func spawn(t: int, x: float, z: float) -> void:
+	if count >= CAPACITY:
+		return
+	xs[count] = x
+	zs[count] = z
+	hps[count] = EnemyTypes.HP[t]
+	flashes[count] = 0.0
+	types[count] = t
+	ids[count] = _next_id
+	_next_id += 1
+	count += 1
+
+
+## 피해를 주고 처치되었으면 true
+func damage(e: int, amount: float) -> bool:
+	hps[e] -= amount
+	flashes[e] = FLASH_TIME
+	return hps[e] <= 0.0
+
+
+func remove_at(e: int) -> void:
+	var last := count - 1
+	if e != last:
+		xs[e] = xs[last]
+		zs[e] = zs[last]
+		hps[e] = hps[last]
+		flashes[e] = flashes[last]
+		types[e] = types[last]
+		ids[e] = ids[last]
+	count -= 1
+
+
+## 체력이 0 이하인 적을 처치 연출과 함께 제거
+func remove_dead() -> void:
+	var e := count - 1
+	while e >= 0:
+		if hps[e] <= 0.0:
+			_add_puff(xs[e], zs[e], types[e])
+			remove_at(e)
+		e -= 1
+
+
+func advance(delta: float, player_x: float, lateral_speed: float) -> void:
+	for e in count:
+		var t := types[e]
+		zs[e] += EnemyTypes.MOVE_SPEED[t] * delta
+		if EnemyTypes.TRACKING[t]:
+			xs[e] = move_toward(xs[e], player_x, lateral_speed * delta)
+		if flashes[e] > 0.0:
+			flashes[e] -= delta
+	var p := _puff_count - 1
+	while p >= 0:
+		_puff_t[p] -= delta
+		if _puff_t[p] <= 0.0:
+			_remove_puff(p)
+		p -= 1
+
+
+func render(time: float) -> void:
+	for t in EnemyTypes.COUNT:
+		var buf: PackedFloat32Array = _buffers[t]
+		var base_col: Color = EnemyTypes.COLOR[t]
+		var puff_col := base_col.lerp(Color.WHITE, 0.6)
+		var y0: float = EnemyTypes.HEIGHT[t]
+		var n := 0
+		for e in count:
+			if types[e] != t:
+				continue
+			var s := 1.0
+			var col := base_col
+			if flashes[e] > 0.0:
+				s = 1.18
+				col = Color.WHITE
+			var y := y0
+			if t == EnemyTypes.JELLY:
+				y += absf(sin(time * 7.0 + float(ids[e]) * 1.7)) * 0.18
+			var o := n * STRIDE
+			buf[o] = s
+			buf[o + 1] = 0.0
+			buf[o + 2] = 0.0
+			buf[o + 3] = xs[e]
+			buf[o + 4] = 0.0
+			buf[o + 5] = s
+			buf[o + 6] = 0.0
+			buf[o + 7] = y
+			buf[o + 8] = 0.0
+			buf[o + 9] = 0.0
+			buf[o + 10] = s
+			buf[o + 11] = zs[e]
+			buf[o + 12] = col.r
+			buf[o + 13] = col.g
+			buf[o + 14] = col.b
+			buf[o + 15] = 1.0
+			n += 1
+		for p in _puff_count:
+			if _puff_type[p] != t:
+				continue
+			var k := 1.0 - _puff_t[p] / PUFF_TIME
+			var sxz := 1.0 + k * 0.9
+			var sy := maxf(1.0 - k * 0.85, 0.05)
+			var o := n * STRIDE
+			buf[o] = sxz
+			buf[o + 1] = 0.0
+			buf[o + 2] = 0.0
+			buf[o + 3] = _puff_x[p]
+			buf[o + 4] = 0.0
+			buf[o + 5] = sy
+			buf[o + 6] = 0.0
+			buf[o + 7] = y0 * sy
+			buf[o + 8] = 0.0
+			buf[o + 9] = 0.0
+			buf[o + 10] = sxz
+			buf[o + 11] = _puff_z[p]
+			buf[o + 12] = puff_col.r
+			buf[o + 13] = puff_col.g
+			buf[o + 14] = puff_col.b
+			buf[o + 15] = 1.0
+			n += 1
+		_multimeshes[t].buffer = buf
+		_multimeshes[t].visible_instance_count = n
+
+
+func _add_puff(x: float, z: float, t: int) -> void:
+	if _puff_count >= PUFF_CAPACITY:
+		return
+	_puff_x[_puff_count] = x
+	_puff_z[_puff_count] = z
+	_puff_t[_puff_count] = PUFF_TIME
+	_puff_type[_puff_count] = t
+	_puff_count += 1
+
+
+func _remove_puff(p: int) -> void:
+	var last := _puff_count - 1
+	_puff_x[p] = _puff_x[last]
+	_puff_z[p] = _puff_z[last]
+	_puff_t[p] = _puff_t[last]
+	_puff_type[p] = _puff_type[last]
+	_puff_count -= 1

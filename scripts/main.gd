@@ -10,6 +10,9 @@ extends Node3D
 ##   --screenshot=PATH    종료 직전 화면을 PNG로 저장 (--quit-after와 함께)
 ##   --crate-now          시작하자마자 중앙에 보급 상자 하나 스폰
 ##   --hold-choice        autopilot이어도 보상을 자동 선택하지 않음 (선택 화면 캡처용)
+##   --debug-panel        디버그 튜닝 패널을 연 상태로 시작
+##
+## 디버그 튜닝 패널: F1 또는 ` 키, 또는 화면 오른쪽 위 TUNE 버튼.
 
 enum State { PLAYING, WAVE_BREAK, CHOOSING, GAME_OVER, VICTORY }
 enum Reward { HEAL, FIRE_RATE, MULTI_SHOT, PIERCE }
@@ -67,6 +70,12 @@ var _stats_timer := 0.0
 var _crate_now := false
 var _hold_choice := false
 
+# 디버그 튜닝 패널
+var _debug_panel: DebugPanel
+var _tune_button: Button
+var _debug_paused := false
+var _debug_open_at_start := false
+
 @onready var player: Player = $Player
 @onready var enemies: EnemySwarm = $EnemySwarm
 @onready var bullets: BulletPool = $BulletPool
@@ -85,6 +94,7 @@ func _ready() -> void:
 	for c in _grid_cols:
 		_grid.append([])
 	_build_choice_ui()
+	_build_debug_panel()
 	_start_game()
 
 
@@ -98,14 +108,18 @@ func _process(delta: float) -> void:
 			_start_game()
 	elif state == State.CHOOSING:
 		_update_choosing(delta)
+	elif _debug_paused:
+		pass
 	else:
 		player.autopilot_target = _crates[0].position.x if not _crates.is_empty() else null
+		player.pointer_blocked = _is_pointer_over_debug_ui()
+		player.keyboard_blocked = get_viewport().gui_get_focus_owner() is LineEdit
 		player.update_move(delta)
 		if state == State.PLAYING:
 			_update_spawning(delta)
 		_update_firing(delta)
 		bullets.advance(delta, tuning.bullet_speed, tuning.spawn_z - 3.0)
-		enemies.advance(delta, player.position.x, tuning.move_speed * tuning.tracking_lateral_ratio)
+		enemies.advance(delta, player.position.x, tuning.move_speed * tuning.tracking_lateral_ratio, tuning.enemy_speed_mult)
 		_update_crates(delta)
 		_resolve_bullet_hits()
 		_resolve_enemy_reach()
@@ -150,9 +164,14 @@ func _start_game() -> void:
 	_begin_wave()
 	if _crate_now:
 		_spawn_crate(0.0, -12.0)
+	_spawn_burst(_stress)
+
+
+## 웨이브와 별개로 젤리 외계인 n마리를 필드 위쪽에 흩뿌린다 (성능 측정, 디버그용)
+func _spawn_burst(n: int) -> void:
 	var half := tuning.field_width * 0.5 - 0.4
-	for i in _stress:
-		enemies.spawn(EnemyTypes.JELLY, _rng.randf_range(-half, half), _rng.randf_range(tuning.spawn_z, -8.0))
+	for i in n:
+		enemies.spawn(EnemyTypes.JELLY, _rng.randf_range(-half, half), _rng.randf_range(tuning.spawn_z, -8.0), tuning.enemy_hp_mult)
 
 
 func _begin_wave() -> void:
@@ -187,7 +206,7 @@ func _update_spawning(delta: float) -> void:
 		for i in n:
 			var x := clampf(cx + _rng.randf_range(-0.9, 0.9), -half + 0.4, half - 0.4)
 			var z := tuning.spawn_z - _rng.randf_range(0.0, 1.5)
-			enemies.spawn(_pick_type(), x, z)
+			enemies.spawn(_pick_type(), x, z, tuning.enemy_hp_mult)
 		to_spawn -= n
 		_spawned_total += n
 		while _next_crate < _crate_thresholds.size() and _spawned_total >= _crate_thresholds[_next_crate]:
@@ -377,6 +396,59 @@ func _apply_choice(index: int) -> void:
 		_pending_choices = pending - 1
 
 
+# --- 디버그 튜닝 패널 ---------------------------------------------------------
+
+func _build_debug_panel() -> void:
+	_debug_panel = DebugPanel.new()
+	$HUD.add_child(_debug_panel)
+	_debug_panel.setup(tuning)
+	_debug_panel.add_toggle("Pause", func(on: bool) -> void: _debug_paused = on)
+	_debug_panel.add_button("Restart", _start_game)
+	_debug_panel.add_button("Crate", func() -> void: _spawn_crate(player.position.x, -14.0))
+	_debug_panel.add_button("+100 enemies", func() -> void: _spawn_burst(100))
+	_debug_panel.add_toggle("God", func(on: bool) -> void: _god = on, _god)
+	_debug_panel.visible = _debug_open_at_start
+
+	# 터치/마우스용 열기 버튼 (화면 오른쪽 위)
+	_tune_button = Button.new()
+	_tune_button.text = "TUNE"
+	_tune_button.focus_mode = Control.FOCUS_NONE
+	_tune_button.add_theme_font_size_override("font_size", 20)
+	_tune_button.anchor_left = 1.0
+	_tune_button.anchor_right = 1.0
+	_tune_button.offset_left = -96.0
+	_tune_button.offset_right = -12.0
+	_tune_button.offset_top = 12.0
+	_tune_button.offset_bottom = 56.0
+	_tune_button.pressed.connect(_toggle_debug_panel)
+	$HUD.add_child(_tune_button)
+	_tune_button.visible = not _debug_panel.visible
+
+
+func _toggle_debug_panel() -> void:
+	_debug_panel.visible = not _debug_panel.visible
+	_tune_button.visible = not _debug_panel.visible
+	if not _debug_panel.visible:
+		var focus := get_viewport().gui_get_focus_owner()
+		if focus != null:
+			focus.release_focus()
+
+
+func _is_pointer_over_debug_ui() -> bool:
+	var mouse := get_viewport().get_mouse_position()
+	if _debug_panel.visible and _debug_panel.get_global_rect().has_point(mouse):
+		return true
+	return _tune_button.visible and _tune_button.get_global_rect().has_point(mouse)
+
+
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key != null and key.pressed and not key.echo \
+			and (key.physical_keycode == KEY_F1 or key.physical_keycode == KEY_QUOTELEFT):
+		_toggle_debug_panel()
+		get_viewport().set_input_as_handled()
+
+
 func _update_choosing(delta: float) -> void:
 	if player.autopilot and not _hold_choice:
 		_choice_timer += delta
@@ -508,7 +580,10 @@ func _update_hud() -> void:
 		State.CHOOSING:
 			center_label.text = ""
 		_:
-			center_label.text = "JAMMED!" if _stun_timer > 0.0 else ""
+			if _debug_paused:
+				center_label.text = "PAUSED"
+			else:
+				center_label.text = "JAMMED!" if _stun_timer > 0.0 else ""
 
 
 # --- 입력과 개발 도구 --------------------------------------------------------
@@ -540,6 +615,8 @@ func _parse_dev_args() -> void:
 			_crate_now = true
 		elif arg == "--hold-choice":
 			_hold_choice = true
+		elif arg == "--debug-panel":
+			_debug_open_at_start = true
 		elif arg == "--log-stats":
 			_log_stats = true
 		elif arg.begins_with("--stress="):

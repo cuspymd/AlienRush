@@ -21,8 +21,34 @@ Godot 에디터에서 이 폴더의 `project.godot`를 열고 F5를 누르거나
 | 마우스 왼쪽 버튼(터치) 누른 채 이동 | 포인터 위치로 이동 |
 | 1 / 2 / 3, 버튼 클릭 | 보급 상자 보상 선택 |
 | R, Space, 클릭 | 게임 오버 또는 클리어 후 재시작 |
+| F1, ` , 오른쪽 위 TUNE 버튼 | 디버그 튜닝 패널 열기/닫기 |
 
 사격은 자동이다. 주황색 보급 상자를 12발 맞히면 열리고, HP 회복과 무작위 임시 강화 2개 중 하나를 고른다.
+
+## 디버그 튜닝 패널
+
+게임을 실행한 채로 튜닝값을 바꾼다. 대부분 즉시 반영되고, `base_hp`, `wave_sizes`, `crates_per_stage`는 Restart 후 반영된다.
+
+- **항목 자동 생성:** `scripts/game_tuning.gd`에서 `@export_range`가 붙은 값은 슬라이더와 입력칸으로 나타난다. 새 튜닝값을 추가할 때 `@export_range`만 붙이면 된다. 범위가 없는 값(필드 규격)은 회색 읽기 전용이다.
+- **바뀐 값 표시:** 기본값과 다른 항목은 이름이 노란색이 된다.
+- **버튼:**
+
+| 버튼 | 동작 |
+|---|---|
+| Save / Load | 현재 값을 `user://tuning.tres`에 저장하고 불러온다 (Windows: `%APPDATA%\Godot\app_userdata\Alien Rush\`) |
+| Defaults | `game_tuning.gd`의 기본값으로 되돌린다 |
+| Copy changes | 기본값과 다른 값만 `이름 = 값` 형식으로 클립보드에 복사한다. 확정할 값은 `game_tuning.gd` 기본값에 옮긴다 |
+| Pause | 게임 진행을 멈춘다 |
+| Restart | 스테이지를 처음부터 다시 시작한다 |
+| Crate | 플레이어 앞에 보급 상자를 하나 만든다 |
+| +100 enemies | 젤리 외계인 100마리를 추가한다 |
+| God | 방어선 HP 감소를 끈다 |
+
+## 테스트
+
+```powershell
+& "<Godot 콘솔 실행 파일 경로>" --headless --path . -s res://tests/debug_panel_test.gd
+```
 
 ## 구조
 
@@ -36,6 +62,8 @@ Godot 에디터에서 이 폴더의 `project.godot`를 열고 F5를 누르거나
 | `scripts/bullet_pool.gd` | 탄환 저장 및 렌더링 (배열 + MultiMesh) |
 | `scripts/player.gd` | 플레이어 좌우 이동 |
 | `scripts/supply_crate.gd` | 보급 상자 (노드 기반, 동시에 몇 개만 존재) |
+| `scripts/debug_panel.gd` | 디버그 튜닝 패널 (GameTuning에서 UI 자동 생성) |
+| `tests/debug_panel_test.gd` | 튜닝 패널 자동 테스트 |
 
 적과 탄환은 개체마다 노드를 만들지 않고 배열로 관리하며, 충돌은 물리 엔진 대신 X축 격자와 이동 선분으로 판정한다. 대량의 적을 다루기 위한 구조다.
 
@@ -49,6 +77,7 @@ Godot 에디터에서 이 폴더의 `project.godot`를 열고 F5를 누르거나
 |---|---|
 | `--autopilot` | 플레이어 자동 이동 (상자가 있으면 상자를 노림), 보상 자동 선택 |
 | `--crate-now` | 시작하자마자 중앙에 보급 상자 하나 스폰 |
+| `--debug-panel` | 튜닝 패널을 연 상태로 시작 |
 | `--hold-choice` | `--autopilot`이어도 보상을 자동 선택하지 않음 (선택 화면 캡처용) |
 | `--stress=N` | 시작 시 젤리 외계인 N마리 추가 |
 | `--god` | 방어선 HP 감소 없음 |

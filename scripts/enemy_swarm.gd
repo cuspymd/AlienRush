@@ -94,12 +94,12 @@ func clear() -> void:
 	_puff_count = 0
 
 
-func spawn(t: int, x: float, z: float) -> void:
+func spawn(t: int, x: float, z: float, hp_mult := 1.0) -> void:
 	if count >= CAPACITY:
 		return
 	xs[count] = x
 	zs[count] = z
-	hps[count] = EnemyTypes.HP[t]
+	hps[count] = EnemyTypes.HP[t] * hp_mult
 	flashes[count] = 0.0
 	types[count] = t
 	ids[count] = _next_id
@@ -136,10 +136,10 @@ func remove_dead() -> void:
 		e -= 1
 
 
-func advance(delta: float, player_x: float, lateral_speed: float) -> void:
+func advance(delta: float, player_x: float, lateral_speed: float, speed_mult := 1.0) -> void:
 	for e in count:
 		var t := types[e]
-		zs[e] += EnemyTypes.MOVE_SPEED[t] * delta
+		zs[e] += EnemyTypes.MOVE_SPEED[t] * speed_mult * delta
 		if EnemyTypes.TRACKING[t]:
 			xs[e] = move_toward(xs[e], player_x, lateral_speed * delta)
 		if flashes[e] > 0.0:

@@ -15,6 +15,8 @@ var xs := PackedFloat32Array()
 var zs := PackedFloat32Array()
 var hps := PackedFloat32Array()
 var flashes := PackedFloat32Array()
+## 남은 예고 시간. 0보다 크면 제자리에서 번쩍이며 기다린다 (돌격형)
+var waits := PackedFloat32Array()
 var types := PackedInt32Array()
 ## 교체 삭제로 인덱스가 바뀌어도 유지되는 고유 ID (관통탄 중복 타격 방지 등)
 var ids := PackedInt32Array()
@@ -37,6 +39,7 @@ func _ready() -> void:
 	zs.resize(CAPACITY)
 	hps.resize(CAPACITY)
 	flashes.resize(CAPACITY)
+	waits.resize(CAPACITY)
 	types.resize(CAPACITY)
 	ids.resize(CAPACITY)
 	_puff_x.resize(PUFF_CAPACITY)
@@ -81,6 +84,11 @@ func _make_mesh(t: int) -> Mesh:
 			torus.rings = 12
 			torus.ring_segments = 6
 			mesh = torus
+		EnemyTypes.HOTDOG:
+			# 핫도그: 앞뒤로 긴 빵. 돌격 방향(+Z)으로 길다
+			var dog := BoxMesh.new()
+			dog.size = Vector3(0.42, 0.36, 0.95)
+			mesh = dog
 		_:
 			# 피자: 세워 든 피자 상자. 넓은 판으로 뒤따르는 음식을 막는다
 			var box := BoxMesh.new()
@@ -102,6 +110,7 @@ func spawn(t: int, x: float, z: float, hp_mult := 1.0) -> void:
 	zs[count] = z
 	hps[count] = EnemyTypes.HP[t] * hp_mult
 	flashes[count] = 0.0
+	waits[count] = EnemyTypes.WINDUP[t]
 	types[count] = t
 	ids[count] = _next_id
 	_next_id += 1
@@ -122,6 +131,7 @@ func remove_at(e: int) -> void:
 		zs[e] = zs[last]
 		hps[e] = hps[last]
 		flashes[e] = flashes[last]
+		waits[e] = waits[last]
 		types[e] = types[last]
 		ids[e] = ids[last]
 	count -= 1
@@ -140,6 +150,11 @@ func remove_dead() -> void:
 func advance(delta: float, player_x: float, lateral_speed: float, speed_mult := 1.0) -> void:
 	for e in count:
 		var t := types[e]
+		if waits[e] > 0.0:
+			waits[e] -= delta
+			if flashes[e] > 0.0:
+				flashes[e] -= delta
+			continue
 		zs[e] += EnemyTypes.MOVE_SPEED[t] * speed_mult * delta
 		if EnemyTypes.TRACKING[t]:
 			xs[e] = move_toward(xs[e], player_x, lateral_speed * delta)
@@ -168,6 +183,11 @@ func render(time: float) -> void:
 			if flashes[e] > 0.0:
 				s = 1.18
 				col = Color.WHITE
+			elif waits[e] > 0.0:
+				# 돌격 예고: 빠르게 깜빡이며 부풀었다 줄었다 한다
+				var blink := sin(time * 40.0) * 0.5 + 0.5
+				col = base_col.lerp(Color.WHITE, blink * 0.8)
+				s = 1.0 + blink * 0.25
 			var y := y0
 			if t == EnemyTypes.JELLY:
 				y += absf(sin(time * 7.0 + float(ids[e]) * 1.7)) * 0.18

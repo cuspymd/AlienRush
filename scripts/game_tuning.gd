@@ -22,13 +22,33 @@ extends Resource
 @export_range(0.0, 1.5, 0.05) var tracking_lateral_ratio := 0.4
 
 @export_group("Weapon (fork)")
+## 빨강 SPREAD 계열. 레벨 1은 정면 1발, 레벨마다 부채꼴 탄이 2발씩 는다
 @export_range(1.0, 30.0, 0.5) var fire_rate := 6.0
 @export_range(5.0, 80.0, 1.0) var bullet_speed := 30.0
 ## 판정 폭 약 0.6m
 @export_range(0.05, 1.5, 0.05) var bullet_radius := 0.3
 @export_range(0.5, 10.0, 0.5) var bullet_damage := 1.0
 @export_range(0, 10, 1) var bullet_pierce := 0
+## 부채꼴 탄 사이 각도
+@export_range(1.0, 30.0, 0.5) var spread_deg := 7.0
 @export var muzzle_offset_z := -0.6
+
+@export_group("Weapon (laser)")
+## 파랑 LASER 계열. 관통 수 = 레벨, 피해는 레벨마다 +25%
+@export_range(1.0, 30.0, 0.5) var laser_fire_rate := 9.0
+@export_range(10.0, 120.0, 1.0) var laser_speed := 45.0
+@export_range(0.05, 1.5, 0.05) var laser_radius := 0.18
+@export_range(0.25, 10.0, 0.25) var laser_damage := 1.0
+@export_range(0.1, 1.5, 0.05) var laser_spacing := 0.4
+
+@export_group("Weapon (carrot)")
+## 초록 HOMING 계열. 레벨에 따라 한 번에 1~4발
+@export_range(0.5, 15.0, 0.25) var homing_fire_rate := 2.5
+@export_range(4.0, 60.0, 1.0) var homing_speed := 16.0
+@export_range(0.05, 1.5, 0.05) var homing_radius := 0.3
+@export_range(0.5, 10.0, 0.5) var homing_damage := 2.0
+## 초당 회전 각도(라디안)
+@export_range(0.5, 20.0, 0.5) var homing_turn := 6.0
 
 @export_group("Enemies")
 ## 모든 음식 몬스터의 전진 속도 배율. 종류별 기본 속도(enemy_types.gd)와 스테이지 배율에 곱해진다
@@ -58,8 +78,17 @@ extends Resource
 ## 포크 발사기(초당 6발) 기준 약 2초 집중 사격
 @export_range(1, 60, 1) var crate_hits := 12
 @export_range(0.2, 5.0, 0.1) var crate_speed := 1.2
-@export_range(0, 20, 1) var crate_heal := 5
 
-@export_group("Temporary upgrades")
-@export_range(1.0, 2.0, 0.05) var upgrade_fire_rate_mult := 1.25
-@export_range(0.1, 1.5, 0.05) var multishot_spacing := 0.5
+@export_group("Items")
+## 아이템이 떨어지는 속도 (m/s)
+@export_range(1.0, 15.0, 0.5) var item_fall_speed := 5.0
+## 좌우로 흔들리며 떨어지는 속도 (m/s). 벽에 닿으면 튕긴다
+@export_range(0.0, 5.0, 0.1) var item_drift := 0.8
+@export_range(0.2, 2.0, 0.05) var item_pickup_radius := 0.75
+## 무기 아이템 색이 바뀌는 간격(초)
+@export_range(0.2, 3.0, 0.05) var item_cycle_time := 1.0
+## 핫도그를 처치했을 때 P 아이템이 떨어질 확률
+@export_range(0.0, 1.0, 0.05) var power_drop_chance := 0.3
+## 스테이지마다 떨어지는 물병 수 (다음 스테이지부터 적용)
+@export_range(0, 6, 1) var water_per_stage := 1
+@export_range(0, 20, 1) var water_heal := 5

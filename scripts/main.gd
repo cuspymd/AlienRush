@@ -1,5 +1,6 @@
 extends Node3D
-## 게임 루프: 스테이지와 웨이브 진행, 자동 사격, 충돌 판정, 칼로리 게이지(방어선 HP), 승패.
+## 게임 루프: 스테이지와 웨이브 진행, 무기와 자동 사격, 떨어지는 아이템, 충돌 판정,
+## 칼로리 게이지(방어선 HP), 승패.
 ##
 ## 개발용 명령줄 인자 (-- 뒤에 붙인다):
 ##   --stage=N            스테이지 N부터 시작 (튜닝값 start_stage보다 우선)
@@ -11,19 +12,17 @@ extends Node3D
 ##   --quit-after=SEC     SEC초 후 종료
 ##   --screenshot=PATH    종료 직전 화면을 PNG로 저장 (--quit-after와 함께)
 ##   --crate-now          시작하자마자 중앙에 샐러드 박스 하나 스폰
-##   --hold-choice        autopilot이어도 보상을 자동 선택하지 않음 (선택 화면 캡처용)
+##   --weapon=N           무기 계열 N으로 시작 (0 SPREAD, 1 LASER, 2 HOMING)
+##   --level=N            무기 레벨 N으로 시작 (1~5)
 ##   --debug-panel        디버그 튜닝 패널을 연 상태로 시작
 ##   --debug-group=NAME   튜닝 패널을 열고 NAME 그룹을 펼친 상태로 시작
 ##
 ## 디버그 튜닝 패널: F1 또는 ` 키, 또는 화면 오른쪽 위 TUNE 버튼.
 
 ## WAVE_BREAK는 웨이브 사이 휴식이고, wave_index가 -1이면 스테이지 시작 배너다.
-enum State { PLAYING, WAVE_BREAK, STAGE_CLEAR, CHOOSING, GAME_OVER, VICTORY }
-enum Reward { HEAL, FIRE_RATE, MULTI_SHOT, PIERCE }
+enum State { PLAYING, WAVE_BREAK, STAGE_CLEAR, GAME_OVER, VICTORY }
 
 const GRID_CELL := 1.0
-const UPGRADE_POOL := [Reward.FIRE_RATE, Reward.MULTI_SHOT, Reward.PIERCE]
-const AUTO_CHOOSE_DELAY := 0.6
 
 @export var tuning: GameTuning
 
@@ -54,17 +53,20 @@ var _next_crate := 0
 var _spawned_total := 0
 var _crate_id := 0
 
-# 임시 강화 (스테이지 시작 시 초기화)
-var _fire_rate_mult := 1.0
-var _extra_shots := 0
-var _extra_pierce := 0
+# 무기 (기획서 4장). 스테이지를 넘어가도 유지한다.
+# 게임 오버 후 재도전하면 그 스테이지를 시작할 때의 무기로 되돌린다.
+var weapon := Weapons.SPREAD
+var weapon_level := 1
+var _stage_start_weapon := Weapons.SPREAD
+var _stage_start_level := 1
+## 유도탄을 좌우로 번갈아 쏘기 위한 발사 횟수
+var _volley := 0
 
-# 보상 선택
-var _choices: Array[int] = []
-var _resume_state := State.PLAYING
-var _choice_timer := 0.0
-var _choice_ui: Control
-var _choice_buttons: Array[Button] = []
+# 떨어지는 아이템
+var _pickups: Array[Pickup] = []
+var _water_thresholds := PackedInt32Array()
+var _next_water := 0
+var _hotdog_timer := 0.0
 
 ## 적을 X축 칸으로 나눈 공간 격자. 칸마다 적 인덱스 목록.
 var _grid: Array[Array] = []
@@ -78,7 +80,8 @@ var _quit_after := -1.0
 var _screenshot_path := ""
 var _stats_timer := 0.0
 var _crate_now := false
-var _hold_choice := false
+var _weapon_arg := -1
+var _level_arg := 0
 
 # 디버그 튜닝 패널
 var _debug_panel: DebugPanel
@@ -114,7 +117,6 @@ func _ready() -> void:
 	_popups.name = "KcalPopups"
 	add_child(_popups)
 	_build_hud()
-	_build_choice_ui()
 	_build_debug_panel()
 	_start_game()
 
@@ -127,21 +129,21 @@ func _process(delta: float) -> void:
 	if state == State.GAME_OVER or state == State.VICTORY:
 		if Input.is_action_just_pressed("restart"):
 			_restart_after_end()
-	elif state == State.CHOOSING:
-		_update_choosing(delta)
 	elif _debug_paused:
 		pass
 	else:
-		player.autopilot_target = _crates[0].position.x if not _crates.is_empty() else null
+		player.autopilot_target = _autopilot_target()
 		player.pointer_blocked = _is_pointer_over_debug_ui()
 		player.keyboard_blocked = get_viewport().gui_get_focus_owner() is LineEdit
 		player.update_move(delta)
 		if state == State.PLAYING:
 			_update_spawning(delta)
 		_update_firing(delta)
-		bullets.advance(delta, tuning.bullet_speed, tuning.spawn_z - 3.0)
+		_steer_homing(delta)
+		bullets.advance(delta, tuning.spawn_z - 3.0, tuning.field_width * 0.5 + 1.0, tuning.defense_z + 3.0)
 		enemies.advance(delta, player.position.x, tuning.move_speed * tuning.tracking_lateral_ratio, _speed_mult())
 		_update_crates(delta)
+		_update_pickups(delta)
 		_resolve_bullet_hits()
 		_resolve_enemy_reach()
 		_update_wave_state(delta)
@@ -153,13 +155,6 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if state == State.CHOOSING:
-		var key := event as InputEventKey
-		if key != null and key.pressed and not key.echo:
-			var index := key.physical_keycode - KEY_1
-			if index >= 0 and index < _choices.size():
-				_apply_choice(index)
-		return
 	if state != State.GAME_OVER and state != State.VICTORY:
 		return
 	var mb := event as InputEventMouseButton
@@ -169,8 +164,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # --- 게임 흐름 ---------------------------------------------------------------
 
-## 새 게임: start_stage(또는 --stage)부터 시작한다
+## 새 게임: start_stage(또는 --stage)부터 기본 무기(SPREAD 레벨 1)로 시작한다
 func _start_game() -> void:
+	weapon = clampi(_weapon_arg, 0, Weapons.COUNT - 1) if _weapon_arg >= 0 else Weapons.SPREAD
+	weapon_level = clampi(_level_arg, 1, Weapons.MAX_LEVEL) if _level_arg > 0 else 1
 	var first := _stage_arg if _stage_arg > 0 else tuning.start_stage
 	_begin_stage(clampi(first, 1, StageTable.COUNT) - 1)
 
@@ -180,27 +177,34 @@ func _restart_after_end() -> void:
 	if state == State.VICTORY:
 		_start_game()
 	else:
-		_begin_stage(stage_index)
+		_retry_stage()
 
 
-## 스테이지를 처음부터 시작한다. 칼로리 게이지와 임시 강화는 스테이지마다 초기화한다 (기획서 2.4, 4장).
+## 현재 스테이지를 처음부터, 그 스테이지를 시작할 때의 무기로 다시 한다
+func _retry_stage() -> void:
+	weapon = _stage_start_weapon
+	weapon_level = _stage_start_level
+	_begin_stage(stage_index)
+
+
+## 스테이지를 처음부터 시작한다. 칼로리 게이지는 스테이지마다 초기화하고 무기는 유지한다.
 func _begin_stage(index: int) -> void:
 	stage_index = clampi(index, 0, StageTable.COUNT - 1)
 	_stage = StageTable.get_stage(stage_index)
+	_stage_start_weapon = weapon
+	_stage_start_level = weapon_level
 	enemies.clear()
 	bullets.clear()
 	_popups.clear()
+	_clear_pickups()
 	hp = tuning.base_hp
 	kills = 0
 	kcal_blocked = 0
 	_stun_timer = 0.0
 	_fire_timer = 0.0
+	_hotdog_timer = float(_stage.hotdog_every) * 0.5
 	player.position.x = 0.0
-	_fire_rate_mult = 1.0
-	_extra_shots = 0
-	_extra_pierce = 0
 	_reset_crates()
-	_hide_choice()
 	_gauge.set_value(0, tuning.base_hp, true)
 	# 시작 배너를 띄운 뒤 첫 웨이브로 넘어간다
 	wave_index = -1
@@ -264,7 +268,7 @@ func _update_wave_state(delta: float) -> void:
 
 
 func _clear_stage() -> void:
-	# 남은 샐러드 박스는 치운다 (클리어 배너 중에 열리지 않게)
+	# 남은 샐러드 박스는 치운다 (클리어 배너 중에 열리지 않게). 떨어지는 아이템은 계속 먹을 수 있다.
 	for crate in _crates:
 		crate.queue_free()
 	_crates.clear()
@@ -287,6 +291,40 @@ func _update_spawning(delta: float) -> void:
 		while _next_crate < _crate_thresholds.size() and _spawned_total >= _crate_thresholds[_next_crate]:
 			_next_crate += 1
 			_spawn_crate(_rng.randf_range(-half + 0.8, half - 0.8), tuning.spawn_z)
+		while _next_water < _water_thresholds.size() and _spawned_total >= _water_thresholds[_next_water]:
+			_next_water += 1
+			_drop_item(Pickup.WATER, _rng.randf_range(-half + 0.8, half - 0.8), tuning.spawn_z + 2.0)
+	_update_hotdogs(delta)
+
+
+## 핫도그(돌격형): 웨이브 스폰 중 일정 간격으로 몇 마리씩 따로 나온다.
+## 등장 직후 잠깐 번쩍이며 예고한 뒤 빠르게 달려온다.
+func _update_hotdogs(delta: float) -> void:
+	var every: float = _stage.hotdog_every
+	if to_spawn <= 0 or every <= 0.0:
+		return
+	_hotdog_timer -= delta
+	if _hotdog_timer > 0.0:
+		return
+	_hotdog_timer += every * _rng.randf_range(0.75, 1.25)
+	var half := tuning.field_width * 0.5 - 0.6
+	var group: int = _stage.hotdog_group
+	# 한 무리는 서로 다른 레인에 퍼져서 나온다
+	var lanes: Array[float] = []
+	for i in group:
+		var x := 0.0
+		for attempt in 8:
+			x = _rng.randf_range(-half, half)
+			var ok := true
+			for other in lanes:
+				if absf(other - x) < 1.6:
+					ok = false
+			if ok:
+				break
+		lanes.append(x)
+		var z := tuning.spawn_z + 1.0
+		enemies.spawn(EnemyTypes.HOTDOG, x, z, tuning.enemy_hp_mult)
+		_popups.spawn(x, z, "!", EnemyTypes.COLOR[EnemyTypes.HOTDOG].lerp(Color.WHITE, 0.3), 1.8)
 
 
 func _pick_type() -> int:
@@ -303,18 +341,89 @@ func _update_firing(delta: float) -> void:
 	if _stun_timer > 0.0:
 		_stun_timer -= delta
 		return
-	var interval := 1.0 / (tuning.fire_rate * _fire_rate_mult)
-	var shots := 1 + _extra_shots
-	var pierce := tuning.bullet_pierce + _extra_pierce
-	var half := tuning.field_width * 0.5
-	var z := tuning.player_z + tuning.muzzle_offset_z
+	var rate: float = [tuning.fire_rate, tuning.laser_fire_rate, tuning.homing_fire_rate][weapon]
+	var interval := 1.0 / rate
 	_fire_timer = maxf(_fire_timer - delta, -interval)
 	while _fire_timer <= 0.0:
 		_fire_timer += interval
-		# 여러 발이면 플레이어 중심으로 나란히 쏜다
-		for s in shots:
-			var offset := (float(s) - float(shots - 1) * 0.5) * tuning.multishot_spacing
-			bullets.spawn(clampf(player.position.x + offset, -half, half), z, pierce)
+		_fire_volley()
+
+
+## 무기 계열과 레벨에 따라 한 번 쏜다 (scripts/weapons.gd)
+func _fire_volley() -> void:
+	var half := tuning.field_width * 0.5
+	var px := player.position.x
+	var z := tuning.player_z + tuning.muzzle_offset_z
+	var lv := weapon_level
+	_volley += 1
+	match weapon:
+		Weapons.SPREAD:
+			# 정면 1발 + 레벨마다 양옆으로 부채꼴 1발씩
+			var n := Weapons.spread_shots(lv)
+			for s in n:
+				var a := deg_to_rad((float(s) - float(n - 1) * 0.5) * tuning.spread_deg)
+				bullets.spawn(BulletPool.FORK, px, z, sin(a) * tuning.bullet_speed, -cos(a) * tuning.bullet_speed,
+						tuning.bullet_damage, tuning.bullet_pierce, tuning.bullet_radius)
+		Weapons.LASER:
+			# 나란한 직선 관통탄. 관통 수 = 레벨, 피해는 레벨마다 +25%
+			var lines: int = Weapons.LASER_LINES[lv - 1]
+			var dmg := tuning.laser_damage * (1.0 + 0.25 * float(lv - 1))
+			for s in lines:
+				var x := clampf(px + (float(s) - float(lines - 1) * 0.5) * tuning.laser_spacing, -half, half)
+				bullets.spawn(BulletPool.LASER, x, z, 0.0, -tuning.laser_speed, dmg, lv, tuning.laser_radius)
+		Weapons.HOMING:
+			# 좌우로 벌어지며 나가서 가까운 적을 쫓는다
+			var n: int = Weapons.HOMING_SHOTS[lv - 1]
+			for s in n:
+				var side := 1.0 if (s + _volley) % 2 == 0 else -1.0
+				var a := deg_to_rad(side * (20.0 + 12.0 * floorf(s * 0.5)))
+				bullets.spawn(BulletPool.CARROT, px + side * 0.3, z, sin(a) * tuning.homing_speed, -cos(a) * tuning.homing_speed,
+						tuning.homing_damage, 0, tuning.homing_radius)
+
+
+## 유도탄이 앞쪽의 가장 가까운 적을 향해 방향을 튼다. 속력은 그대로다.
+func _steer_homing(delta: float) -> void:
+	if enemies.count == 0:
+		return
+	var exs := enemies.xs
+	var ezs := enemies.zs
+	var eids := enemies.ids
+	var max_turn := tuning.homing_turn * delta
+	for b in bullets.count:
+		if bullets.kinds[b] != BulletPool.CARROT:
+			continue
+		var bx := bullets.xs[b]
+		var bz := bullets.zs[b]
+		# 쫓던 적이 살아 있으면 계속 쫓고, 없으면 새로 고른다
+		var target := -1
+		var tid := bullets.targets[b]
+		if tid != 0:
+			for e in enemies.count:
+				if eids[e] == tid:
+					target = e
+					break
+		if target < 0 or ezs[target] > bz:
+			target = -1
+			var best := INF
+			for e in enemies.count:
+				var dz := bz - ezs[e]
+				if dz < 0.0 or enemies.hps[e] <= 0.0:
+					continue
+				var d := dz * dz + (exs[e] - bx) * (exs[e] - bx) * 2.0
+				if d < best:
+					best = d
+					target = e
+			bullets.targets[b] = eids[target] if target >= 0 else 0
+		if target < 0:
+			continue
+		var v := Vector2(bullets.vxs[b], bullets.vzs[b])
+		var want := Vector2(exs[target] - bx, ezs[target] - bz).angle()
+		var cur := v.angle()
+		var diff := wrapf(want - cur, -PI, PI)
+		var na := cur + clampf(diff, -max_turn, max_turn)
+		var speed := v.length()
+		bullets.vxs[b] = cos(na) * speed
+		bullets.vzs[b] = sin(na) * speed
 
 
 ## 음식을 먹어 칼로리 게이지가 찬다. x, z는 먹은 위치 (연출용)
@@ -327,7 +436,6 @@ func _damage_line(amount: int, x: float, z: float) -> void:
 	hp = maxi(hp - amount, 0)
 	if hp == 0:
 		state = State.GAME_OVER
-		_hide_choice()
 
 
 # --- 보급 상자 (기획서 2.4) ---------------------------------------------------
@@ -346,6 +454,11 @@ func _reset_crates() -> void:
 	_crate_thresholds = PackedInt32Array()
 	for k in n:
 		_crate_thresholds.append(int(total * (k + 1) / float(n + 1)))
+	# 물병은 상자 사이 구간에 떨어지게 조금 어긋나게 둔다
+	_next_water = 0
+	_water_thresholds = PackedInt32Array()
+	for k in tuning.water_per_stage:
+		_water_thresholds.append(int(total * (k + 0.6) / float(tuning.water_per_stage)))
 
 
 func _spawn_crate(x: float, z: float) -> void:
@@ -370,11 +483,88 @@ func _update_crates(delta: float) -> void:
 			print("[crate] missed")
 
 
+## 샐러드 박스를 열면 무기 아이템이 떨어진다. 게임은 멈추지 않는다.
 func _open_crate(crate: SupplyCrate) -> void:
 	_crates.erase(crate)
 	crate.queue_free()
 	print("[crate] opened")
-	_show_choice()
+	_drop_item(Pickup.WEAPON, crate.position.x, crate.position.z)
+
+
+# --- 떨어지는 아이템 ----------------------------------------------------------
+
+func _drop_item(kind: int, x: float, z: float) -> void:
+	var item := Pickup.new()
+	item.setup(kind, tuning.item_cycle_time, _rng.randi_range(0, Weapons.COUNT - 1))
+	item.position = Vector3(x, 0.0, z)
+	item.vx = tuning.item_drift * (1.0 if _rng.randf() < 0.5 else -1.0)
+	add_child(item)
+	_pickups.append(item)
+
+
+func _clear_pickups() -> void:
+	for item in _pickups:
+		item.queue_free()
+	_pickups.clear()
+
+
+func _update_pickups(delta: float) -> void:
+	var half := tuning.field_width * 0.5 - 0.5
+	var px := player.position.x
+	for i in range(_pickups.size() - 1, -1, -1):
+		var item := _pickups[i]
+		item.update(delta)
+		item.position.z += tuning.item_fall_speed * delta
+		item.position.x += item.vx * delta
+		if absf(item.position.x) > half:
+			item.position.x = clampf(item.position.x, -half, half)
+			item.vx = -item.vx
+		if absf(item.position.x - px) < tuning.item_pickup_radius \
+				and absf(item.position.z - tuning.player_z) < tuning.item_pickup_radius:
+			_collect(item)
+			_pickups.remove_at(i)
+			item.queue_free()
+		elif item.position.z > tuning.defense_z + 1.0:
+			_pickups.remove_at(i)
+			item.queue_free()
+
+
+## 아이템 효과. 같은 색 무기나 P는 레벨 +1, 다른 색 무기는 레벨을 유지한 채 계열만 바꾼다.
+func _collect(item: Pickup) -> void:
+	var text := ""
+	match item.kind:
+		Pickup.WEAPON:
+			if item.weapon == weapon:
+				text = _level_up()
+			else:
+				weapon = item.weapon
+				text = "%s Lv%d" % [Weapons.NAMES[weapon], weapon_level]
+		Pickup.POWER:
+			text = _level_up()
+		Pickup.WATER:
+			hp = mini(hp + tuning.water_heal, tuning.base_hp)
+			text = "KCAL -%d" % tuning.water_heal
+	print("[item] ", text)
+	_popups.spawn(player.position.x, tuning.player_z - 1.0, text, item.color().lerp(Color.WHITE, 0.2), 1.3)
+
+
+func _level_up() -> String:
+	if weapon_level >= Weapons.MAX_LEVEL:
+		kcal_blocked += 1000
+		return "MAX +1000"
+	weapon_level += 1
+	return "%s Lv%d" % [Weapons.NAMES[weapon], weapon_level]
+
+
+## 자동 조종: 상자를 먼저, 없으면 가장 아래(급한) 아이템을 쫓는다
+func _autopilot_target() -> Variant:
+	if not _crates.is_empty():
+		return _crates[0].position.x
+	var best: Pickup = null
+	for item in _pickups:
+		if best == null or item.position.z > best.position.z:
+			best = item
+	return best.position.x if best != null else null
 
 
 # --- HUD ---------------------------------------------------------------------
@@ -400,105 +590,6 @@ func _build_hud() -> void:
 	$HUD.add_child(_banner_sub)
 
 
-# --- 보상 선택 ---------------------------------------------------------------
-# 선택 화면이 떠 있는 동안 게임 시뮬레이션은 멈춘다.
-
-var _pending_choices := 0
-
-
-func _build_choice_ui() -> void:
-	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.0, 0.55)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	_choice_ui = dim
-
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.add_child(center)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 24)
-	center.add_child(box)
-
-	var title := Label.new()
-	title.text = "SALAD BOX!"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 64)
-	title.add_theme_constant_override("outline_size", 10)
-	title.add_theme_color_override("font_outline_color", Color.BLACK)
-	box.add_child(title)
-
-	for i in 3:
-		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(560, 110)
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_size_override("font_size", 34)
-		btn.pressed.connect(_apply_choice.bind(i))
-		box.add_child(btn)
-		_choice_buttons.append(btn)
-
-	$HUD.add_child(dim)
-	dim.visible = false
-
-
-func _show_choice() -> void:
-	if state == State.CHOOSING:
-		# 같은 프레임에 상자 두 개가 열린 경우 다음 선택으로 미룬다
-		_pending_choices += 1
-		return
-	# HP 회복은 항상, 나머지 두 칸은 강화 풀에서 무작위로 고른다
-	var pool := UPGRADE_POOL.duplicate()
-	pool.shuffle()
-	_choices = [Reward.HEAL, pool[0], pool[1]]
-	for i in _choice_buttons.size():
-		_choice_buttons[i].text = "%d.  %s" % [i + 1, _reward_text(_choices[i])]
-	_resume_state = state
-	state = State.CHOOSING
-	_choice_timer = 0.0
-	_choice_ui.visible = true
-
-
-func _hide_choice() -> void:
-	_pending_choices = 0
-	if _choice_ui != null:
-		_choice_ui.visible = false
-
-
-func _reward_text(reward: int) -> String:
-	match reward:
-		Reward.HEAL:
-			return "Workout: Kcal -%d   (%d / %d)" % [tuning.crate_heal, tuning.base_hp - hp, tuning.base_hp]
-		Reward.FIRE_RATE:
-			return "Fire rate +%d%%" % roundi((tuning.upgrade_fire_rate_mult - 1.0) * 100.0)
-		Reward.MULTI_SHOT:
-			return "Bullets +1   (%d -> %d)" % [1 + _extra_shots, 2 + _extra_shots]
-		Reward.PIERCE:
-			return "Pierce +1   (%d -> %d)" % [tuning.bullet_pierce + _extra_pierce, tuning.bullet_pierce + _extra_pierce + 1]
-	return "?"
-
-
-func _apply_choice(index: int) -> void:
-	if state != State.CHOOSING or index < 0 or index >= _choices.size():
-		return
-	var reward := _choices[index]
-	match reward:
-		Reward.HEAL:
-			hp = mini(hp + tuning.crate_heal, tuning.base_hp)
-		Reward.FIRE_RATE:
-			_fire_rate_mult *= tuning.upgrade_fire_rate_mult
-		Reward.MULTI_SHOT:
-			_extra_shots += 1
-		Reward.PIERCE:
-			_extra_pierce += 1
-	print("[choice] ", Reward.keys()[reward])
-	var pending := _pending_choices
-	_hide_choice()
-	state = _resume_state
-	if pending > 0:
-		_show_choice()
-		_pending_choices = pending - 1
-
-
 # --- 디버그 튜닝 패널 ---------------------------------------------------------
 
 func _build_debug_panel() -> void:
@@ -506,10 +597,12 @@ func _build_debug_panel() -> void:
 	$HUD.add_child(_debug_panel)
 	_debug_panel.setup(tuning)
 	_debug_panel.add_toggle("Pause", func(on: bool) -> void: _debug_paused = on)
-	_debug_panel.add_button("Restart", func() -> void: _begin_stage(stage_index))
+	_debug_panel.add_button("Restart", _retry_stage)
 	_debug_panel.add_button("Prev stage", func() -> void: _begin_stage(stage_index - 1))
 	_debug_panel.add_button("Next stage", func() -> void: _begin_stage(stage_index + 1))
 	_debug_panel.add_button("Crate", func() -> void: _spawn_crate(player.position.x, -14.0))
+	_debug_panel.add_button("Weapon item", func() -> void: _drop_item(Pickup.WEAPON, player.position.x, -10.0))
+	_debug_panel.add_button("P item", func() -> void: _drop_item(Pickup.POWER, player.position.x, -10.0))
 	_debug_panel.add_button("+100 enemies", func() -> void: _spawn_burst(100))
 	_debug_panel.add_toggle("God", func(on: bool) -> void: _god = on, _god)
 	_debug_panel.visible = _debug_open_at_start
@@ -576,13 +669,6 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _update_choosing(delta: float) -> void:
-	if player.autopilot and not _hold_choice:
-		_choice_timer += delta
-		if _choice_timer >= AUTO_CHOOSE_DELAY:
-			_apply_choice(_rng.randi_range(0, _choices.size() - 1))
-
-
 # --- 충돌 --------------------------------------------------------------------
 
 func _cell_of(x: float) -> int:
@@ -605,10 +691,10 @@ func _resolve_bullet_hits() -> void:
 	var ehps := enemies.hps
 	var etypes := enemies.types
 	var eids := enemies.ids
-	var br := tuning.bullet_radius
-	var reach := br + EnemyTypes.MAX_RADIUS
 	var b := 0
 	while b < bullets.count:
+		var br := bullets.radii[b]
+		var reach := br + EnemyTypes.MAX_RADIUS
 		var bx := bullets.xs[b]
 		var z_new := bullets.zs[b]
 		var z_old := bullets.prev_zs[b]
@@ -646,7 +732,7 @@ func _resolve_bullet_hits() -> void:
 				_open_crate(hit_crate)
 		elif best >= 0:
 			target_id = eids[best]
-			if enemies.damage(best, tuning.bullet_damage):
+			if enemies.damage(best, bullets.damages[b]):
 				_on_kill(etypes[best], exs[best], ezs[best])
 			# damage()가 enemies.hps를 바꾸므로 지역 사본을 갱신한다.
 			ehps = enemies.hps
@@ -669,6 +755,8 @@ func _on_kill(t: int, x: float, z: float) -> void:
 	_popups.spawn(x, z, str(kcal), col.lerp(Color.WHITE, 0.35), 1.6 if t == EnemyTypes.PIZZA else 1.0)
 	if t == EnemyTypes.PIZZA:
 		_shake = maxf(_shake, 0.12)
+	elif t == EnemyTypes.HOTDOG and _rng.randf() < tuning.power_drop_chance:
+		_drop_item(Pickup.POWER, x, z)
 
 
 ## 방어선 통과(기획서 2.2)와 추적형 적의 플레이어 접촉(2.3)
@@ -707,14 +795,14 @@ func _update_hud() -> void:
 		stage_index + 1, StageTable.COUNT,
 		clampi(wave_index + 1, 1, _wave_count()), _wave_count(),
 		kills, _fmt_int(kcal_blocked),
-		_fire_rate_mult, 1 + _extra_shots, tuning.bullet_pierce + _extra_pierce,
+		Weapons.NAMES[weapon], weapon_level, Weapons.MAX_LEVEL,
 		enemies.count, bullets.count, Engine.get_frames_per_second(),
 	]
 	if _debug_panel != null and _debug_panel.visible:
 		# 패널이 화면 오른쪽을 덮으므로 남은 왼쪽 폭에 맞게 줄을 나눈다
-		stats_label.text = "Stage %d/%d\nWave %d/%d\nKills %d\nBlocked %s kcal\nFire x%.2f\nShots %d  Pierce %d\nEnemies %d\nBullets %d  FPS %d" % values
+		stats_label.text = "Stage %d/%d\nWave %d/%d\nKills %d\nBlocked %s kcal\n%s Lv%d/%d\nEnemies %d\nBullets %d  FPS %d" % values
 	else:
-		stats_label.text = "Stage %d / %d   Wave %d / %d\nKills %d   Blocked %s kcal\nFire x%.2f  Shots %d  Pierce %d\nEnemies %d  Bullets %d  FPS %d" % values
+		stats_label.text = "Stage %d / %d   Wave %d / %d\nKills %d   Blocked %s kcal\nWeapon %s  Lv %d / %d\nEnemies %d  Bullets %d  FPS %d" % values
 	var sub := ""
 	match state:
 		State.GAME_OVER:
@@ -734,8 +822,6 @@ func _update_hud() -> void:
 					sub += "  -  Boss: coming soon"
 			else:
 				center_label.text = "WAVE %d / %d" % [wave_index + 2, _wave_count()]
-		State.CHOOSING:
-			center_label.text = ""
 		_:
 			if _debug_paused:
 				center_label.text = "PAUSED"
@@ -785,8 +871,10 @@ func _parse_dev_args() -> void:
 			_god = true
 		elif arg == "--crate-now":
 			_crate_now = true
-		elif arg == "--hold-choice":
-			_hold_choice = true
+		elif arg.begins_with("--weapon="):
+			_weapon_arg = value.to_int()
+		elif arg.begins_with("--level="):
+			_level_arg = value.to_int()
 		elif arg == "--debug-panel":
 			_debug_open_at_start = true
 		elif arg.begins_with("--debug-group="):

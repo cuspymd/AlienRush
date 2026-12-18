@@ -65,20 +65,25 @@ func _run() -> void:
 	_check(main.state == main.State.STAGE_CLEAR, "last wave cleared -> STAGE_CLEAR")
 	main._update_hud()
 	_check((main.center_label as Label).text.contains("CLEAR"), "clear banner is shown")
-	main._fire_rate_mult = 2.0
+	main.weapon = Weapons.LASER
+	main.weapon_level = 3
 	main.hp = 3
 	main._break_timer = 0.0
 	await process_frame
 	_check(main.stage_index == 1 and main.wave_index == -1, "stage 2 starts after the clear banner")
-	_check(main.hp == tuning.base_hp and is_equal_approx(main._fire_rate_mult, 1.0), "hp and upgrades reset per stage")
+	_check(main.hp == tuning.base_hp, "kcal gauge resets per stage")
+	_check(main.weapon == Weapons.LASER and main.weapon_level == 3, "weapon carries over to the next stage")
 
 	print("[game over -> retry]")
 	main._break_timer = 0.0
 	await process_frame
+	main.weapon = Weapons.HOMING
+	main.weapon_level = 5
 	main._damage_line(999, 0.0, 0.0)
 	_check(main.state == main.State.GAME_OVER, "full gauge -> GAME_OVER")
 	main._restart_after_end()
 	_check(main.stage_index == 1 and main.hp == tuning.base_hp, "retry restarts the same stage")
+	_check(main.weapon == Weapons.LASER and main.weapon_level == 3, "retry restores the weapon held at stage start")
 
 	print("[victory]")
 	main._begin_stage(StageTable.COUNT - 1)
@@ -93,6 +98,7 @@ func _run() -> void:
 	tuning.start_stage = 3
 	main._restart_after_end()
 	_check(main.stage_index == 2, "new game after victory starts at start_stage")
+	_check(main.weapon == Weapons.SPREAD and main.weapon_level == 1, "new game starts with SPREAD Lv1")
 	tuning.start_stage = 1
 
 	print("[stage parameters]")
@@ -127,8 +133,8 @@ func _run() -> void:
 	main.enemies.spawn(EnemyTypes.PIZZA, 0.0, -5.0)
 	main.enemies.hps[0] = 0.5
 	main.bullets.clear()
-	main.bullets.spawn(0.0, -4.0, 0)
-	main.bullets.advance(0.1, 30.0, -40.0)
+	main.bullets.spawn(BulletPool.FORK, 0.0, -4.0, 0.0, -30.0, 1.0, 0, 0.3)
+	main.bullets.advance(0.1, -40.0)
 	main._resolve_bullet_hits()
 	_check(main.kills == 1 and main.kcal_blocked == 800, "pizza kill adds 800 kcal blocked")
 	main._popups.update(0.01)
@@ -143,13 +149,109 @@ func _run() -> void:
 
 	print("[bullet trails]")
 	main.bullets.clear()
-	main.bullets.spawn(1.0, -0.6, 0)
-	main.bullets.advance(0.5, 30.0, -40.0)
+	main.bullets.spawn(BulletPool.FORK, 1.0, -0.6, 0.0, -30.0, 1.0, 0, 0.3)
+	main.bullets.advance(0.5, -40.0)
 	main.bullets.render()
 	var tbuf: PackedFloat32Array = main.bullets._trail_buffer
 	_check(main.bullets._trail_mm.visible_instance_count == 1, "one trail per bullet")
-	_check(is_equal_approx(tbuf[9], BulletPool.TRAIL_LENGTH), "trail length is capped")
+	_check(is_equal_approx(main.bullets.trail_length(0), BulletPool.TRAIL_LENGTH), "trail length is capped")
 	_check(is_equal_approx(tbuf[3], 1.0) and tbuf[11] > main.bullets.zs[0], "trail sits behind the bullet")
+	main.bullets.clear()
+	main.bullets.spawn(BulletPool.FORK, 0.0, 0.0, 3.0, -4.0, 1.0, 0, 0.3)
+	main.bullets.advance(0.1, -40.0)
+	main.bullets.render()
+	_check(tbuf[3] < main.bullets.xs[0] and tbuf[11] > main.bullets.zs[0], "angled trail points back along the path")
+
+	print("[hot dogs]")
+	main._begin_stage(0)
+	main._break_timer = 0.0
+	await process_frame
+	main.enemies.clear()
+	main._hotdog_timer = 0.0
+	main._update_hotdogs(0.016)
+	var dog := -1
+	for e in main.enemies.count:
+		if main.enemies.types[e] == EnemyTypes.HOTDOG:
+			dog = e
+	_check(dog >= 0, "stage 1 already sends hot dogs")
+	var z0: float = main.enemies.zs[dog]
+	main.enemies.advance(0.3, 0.0, 0.0, 1.0)
+	_check(is_equal_approx(main.enemies.zs[dog], z0), "hot dog waits during its wind-up")
+	main.enemies.advance(0.5, 0.0, 0.0, 1.0)
+	main.enemies.advance(1.0, 0.0, 0.0, 1.0)
+	_check(main.enemies.zs[dog] - z0 >= 7.0, "then charges fast (%.1f m in 1 s)" % (main.enemies.zs[dog] - z0))
+
+	print("[weapons]")
+	main._begin_stage(0)
+	main.bullets.clear()
+	main.weapon = Weapons.SPREAD
+	main.weapon_level = 3
+	main._fire_volley()
+	_check(main.bullets.count == 5, "SPREAD Lv3 fires 5 bullets")
+	var spread_ok: bool = main.bullets.vxs[0] < 0.0 and main.bullets.vxs[4] > 0.0
+	_check(spread_ok, "SPREAD fans out left and right")
+	main.bullets.clear()
+	main.weapon = Weapons.LASER
+	main.weapon_level = 5
+	main._fire_volley()
+	_check(main.bullets.count == 3 and main.bullets.pierce[0] == 5, "LASER Lv5 fires 3 lines that pierce 5")
+	main.bullets.clear()
+	main.weapon = Weapons.HOMING
+	main.weapon_level = 1
+	main.enemies.clear()
+	main.enemies.spawn(EnemyTypes.JELLY, 4.0, -10.0)
+	main._fire_volley()
+	var vx0: float = main.bullets.vxs[0]
+	for i in 30:
+		main._steer_homing(0.05)
+		main.bullets.advance(0.05, -40.0)
+	_check(main.bullets.count == 1 and main.bullets.xs[0] > 1.5, "HOMING missile curves toward the target (x=%.1f)" % main.bullets.xs[0])
+	_check(main.bullets.kinds[0] == BulletPool.CARROT and vx0 != 0.0, "missile launches at an angle")
+
+	print("[items]")
+	main._begin_stage(0)
+	main.weapon = Weapons.SPREAD
+	main.weapon_level = 1
+	main._drop_item(Pickup.WEAPON, 0.0, -10.0)
+	var item: Pickup = main._pickups[0]
+	item.weapon = Weapons.SPREAD
+	main._collect(item)
+	_check(main.weapon == Weapons.SPREAD and main.weapon_level == 2, "same-color weapon item levels up")
+	item.weapon = Weapons.LASER
+	main._collect(item)
+	_check(main.weapon == Weapons.LASER and main.weapon_level == 2, "other color switches weapon and keeps level")
+	var p := Pickup.new()
+	p.setup(Pickup.POWER, 1.0)
+	for i in 6:
+		main._collect(p)
+	_check(main.weapon_level == Weapons.MAX_LEVEL, "P items cap at Lv%d" % Weapons.MAX_LEVEL)
+	p.free()
+	var w0 := item.weapon
+	item.update(tuning.item_cycle_time + 0.01)
+	_check(item.weapon == (w0 + 1) % Weapons.COUNT, "weapon item cycles color over time")
+	main.hp = 10
+	var water := Pickup.new()
+	water.setup(Pickup.WATER, 1.0)
+	main._collect(water)
+	water.free()
+	_check(main.hp == 10 + tuning.water_heal, "water lowers the kcal gauge")
+	main._clear_pickups()
+	main.player.position.x = 2.0
+	main._drop_item(Pickup.POWER, 2.0, -3.0)
+	main._pickups[0].vx = 0.0
+	var lv_before: int = main.weapon_level
+	main.weapon_level = 1
+	for i in 60:
+		main._update_pickups(1.0 / 60.0)
+	_check(main._pickups.is_empty() and main.weapon_level == 2, "falling item is collected on touch")
+	main._drop_item(Pickup.POWER, -4.0, -3.0)
+	main._pickups[0].vx = 0.0
+	for i in 120:
+		main._update_pickups(1.0 / 60.0)
+	_check(main._pickups.is_empty() and main.weapon_level == 2, "missed item falls off the field")
+	main.weapon_level = lv_before
+	main._begin_stage(0)
+	_check(main._water_thresholds.size() == tuning.water_per_stage, "water bottles are scheduled per stage")
 
 	print("RESULT: %s (%d failures)" % ["PASS" if _failures == 0 else "FAIL", _failures])
 	quit(1 if _failures > 0 else 0)

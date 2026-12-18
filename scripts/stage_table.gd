@@ -15,7 +15,7 @@ extends RefCounted
 ##                   scatter     필드 절반 남짓한 폭에 듬성듬성 흩어진 젤리 떼
 ##                   wall        나란히 선 피자 벽과 그 뒤에 숨은 젤리
 ##                   column      한 레인에 앞뒤로 늘어선 줄 (mix 비율)
-##                   donut_pack  도넛(추적형) 무리
+##                   donut_pack  도넛(벽에 튕김) 무리
 ##                   fries_line  흩어져 지그재그하는 감자튀김 3~4개
 ##                   popcorn     처치하면 팝콘 알 4개로 갈라지는 팝콘 통
 ##   mix           cluster, column에서 뽑는 적 종류 -> 가중치
@@ -39,7 +39,7 @@ const STAGES := [
 		"speed": 1.03, "crates": 7, "hotdog_every": 3.8, "hotdog_group": 1, "boss": false,
 	},
 	{
-		"title": "Donut Rush", "note": "Donut packs chase you. Dodge or take a bite!",
+		"title": "Donut Rush", "note": "Donuts bounce off the walls. Dodge them!",
 		"waves": [80, 100, 130, 160, 190], "interval": 0.64,
 		"patterns": {"cluster": 2, "donut_pack": 2, "scatter": 1}, "mix": {"jelly": 0.8, "donut": 0.2},
 		"speed": 1.05, "crates": 8, "hotdog_every": 3.5, "hotdog_group": 1, "boss": false,

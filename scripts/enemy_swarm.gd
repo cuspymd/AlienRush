@@ -17,6 +17,8 @@ var hps := PackedFloat32Array()
 var flashes := PackedFloat32Array()
 ## 남은 예고 시간. 0보다 크면 제자리에서 번쩍이며 기다린다 (돌격형)
 var waits := PackedFloat32Array()
+## 좌우 이동 속도 (m/s). 벽에 튕기는 적(도넛)만 쓴다
+var vxs := PackedFloat32Array()
 var types := PackedInt32Array()
 ## 교체 삭제로 인덱스가 바뀌어도 유지되는 고유 ID (관통탄 중복 타격 방지 등)
 var ids := PackedInt32Array()
@@ -24,6 +26,8 @@ var ids := PackedInt32Array()
 var _next_id := 1
 ## 지그재그하는 적이 넘지 않는 좌우 한계 (main.gd가 필드 폭에 맞춰 설정)
 var half_width := 4.6
+## 튕기는 적의 좌우 속도 (m/s, main.gd가 설정). 스폰할 때 ±30% 안에서 고르고 방향도 무작위다
+var bounce_speed := 4.0
 ## 갈라진 적의 HP 배율 (main.gd가 설정)
 var split_hp_mult := 1.0
 var _time := 0.0
@@ -45,6 +49,7 @@ func _ready() -> void:
 	hps.resize(CAPACITY)
 	flashes.resize(CAPACITY)
 	waits.resize(CAPACITY)
+	vxs.resize(CAPACITY)
 	types.resize(CAPACITY)
 	ids.resize(CAPACITY)
 	_puff_x.resize(PUFF_CAPACITY)
@@ -136,6 +141,9 @@ func spawn(t: int, x: float, z: float, hp_mult := 1.0) -> void:
 	hps[count] = EnemyTypes.HP[t] * hp_mult
 	flashes[count] = 0.0
 	waits[count] = EnemyTypes.WINDUP[t]
+	vxs[count] = 0.0
+	if EnemyTypes.BOUNCES[t]:
+		vxs[count] = bounce_speed * randf_range(0.7, 1.3) * (1.0 if randf() < 0.5 else -1.0)
 	types[count] = t
 	ids[count] = _next_id
 	_next_id += 1
@@ -157,6 +165,7 @@ func remove_at(e: int) -> void:
 		hps[e] = hps[last]
 		flashes[e] = flashes[last]
 		waits[e] = waits[last]
+		vxs[e] = vxs[last]
 		types[e] = types[last]
 		ids[e] = ids[last]
 	count -= 1
@@ -184,7 +193,7 @@ func remove_dead() -> void:
 			spawn(into, clampf(sp.x + off, -half_width, half_width), sp.y - absf(off) * 0.4, split_hp_mult)
 
 
-func advance(delta: float, player_x: float, lateral_speed: float, speed_mult := 1.0) -> void:
+func advance(delta: float, speed_mult := 1.0) -> void:
 	_time += delta
 	for e in count:
 		var t := types[e]
@@ -194,8 +203,12 @@ func advance(delta: float, player_x: float, lateral_speed: float, speed_mult := 
 				flashes[e] -= delta
 			continue
 		zs[e] += EnemyTypes.MOVE_SPEED[t] * speed_mult * delta
-		if EnemyTypes.TRACKING[t]:
-			xs[e] = move_toward(xs[e], player_x, lateral_speed * delta)
+		if EnemyTypes.BOUNCES[t]:
+			xs[e] += vxs[e] * delta
+			if absf(xs[e]) > half_width:
+				# 벽에 닿으면 안쪽으로 튕긴다
+				vxs[e] = -signf(xs[e]) * absf(vxs[e])
+				xs[e] = clampf(xs[e], -half_width, half_width)
 		var zig: float = EnemyTypes.ZIGZAG[t]
 		if zig > 0.0:
 			# 적마다 위상이 다른 좌우 흔들림

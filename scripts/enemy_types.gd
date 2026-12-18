@@ -21,8 +21,8 @@ const HEIGHT := [0.28, 0.12, 0.45, 0.22, 0.4, 0.4, 0.16]
 const LINE_DAMAGE := [1, 1, 2, 2, 1, 2, 1]
 ## 처치 시 떠오르는 칼로리 숫자 (연출용, 게임 규칙에는 영향 없음)
 const KCAL := [80, 250, 800, 300, 320, 400, 30]
-## 플레이어 X좌표 추적 여부 (기획서 2.3)
-const TRACKING := [false, true, false, false, false, false, false]
+## 처음 정해진 좌우 방향으로 비스듬히 움직이며 벽에 튕기는지. 플레이어에게 닿으면 기절시킨다 (기획서 2.3)
+const BOUNCES := [false, true, false, false, false, false, false]
 ## 좌우로 지그재그하는 속도 (m/s, 0이면 직진). 기본 속도 배율은 곱하지 않는다.
 const ZIGZAG := [0.0, 0.0, 0.0, 0.0, 3.2, 0.0, 0.0]
 ## 등장 직후 제자리에서 번쩍이며 기다리는 시간(초). 돌격형이 달려오기 전 예고.

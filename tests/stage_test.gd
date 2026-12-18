@@ -129,6 +129,18 @@ func _run() -> void:
 	tuning.enemy_speed_mult = 2.0
 	_check(is_equal_approx(main._speed_mult(), 2.5), "global enemy_speed_mult stacks on stage speed")
 	tuning.enemy_speed_mult = 2.0
+	main._begin_stage(0)
+	var ramp: Array[float] = []
+	for i in 5:
+		main.wave_index = i
+		ramp.append(main._speed_mult())
+	_check(is_equal_approx(ramp[0], 2.0) and is_equal_approx(ramp[1], 2.0), "waves 1-2 keep the base speed")
+	_check(ramp[2] > ramp[1] and ramp[3] > ramp[2], "speed steps up from wave 3")
+	_check(is_equal_approx(ramp[4], tuning.final_speed_mult), "wave 5 reaches x%.1f" % tuning.final_speed_mult)
+	main._begin_stage(6)
+	main.wave_index = main._wave_count() - 1
+	_check(is_equal_approx(main._wave_speed_mult(main.wave_index), tuning.final_speed_mult), "6-wave stages also end at the final speed")
+	main._begin_stage(9)
 	tuning.wave_size_mult = 0.5
 	_check(main._wave_size(0) == 55, "wave_size_mult scales wave size (110 -> 55)")
 	tuning.wave_size_mult = 1.0
@@ -198,10 +210,10 @@ func _run() -> void:
 			dog = e
 	_check(dog >= 0, "stage 1 already sends hot dogs")
 	var z0: float = main.enemies.zs[dog]
-	main.enemies.advance(0.3, 0.0, 0.0, 2.5)
+	main.enemies.advance(0.3, 2.5)
 	_check(is_equal_approx(main.enemies.zs[dog], z0), "hot dog waits during its wind-up")
-	main.enemies.advance(0.5, 0.0, 0.0, 2.5)
-	main.enemies.advance(1.0, 0.0, 0.0, 2.5)
+	main.enemies.advance(0.5, 2.5)
+	main.enemies.advance(1.0, 2.5)
 	_check(main.enemies.zs[dog] - z0 >= 10.0, "then charges fast (%.1f m in 1 s)" % (main.enemies.zs[dog] - z0))
 
 	print("[hot dog stagger]")
@@ -258,7 +270,7 @@ func _run() -> void:
 	main.enemies.clear()
 	main._spawn_pattern("fries_line")
 	var fx: float = main.enemies.xs[0]
-	main.enemies.advance(0.3, 0.0, 0.0, 1.0)
+	main.enemies.advance(0.3, 1.0)
 	_check(has_type.call(EnemyTypes.FRIES) and not is_equal_approx(main.enemies.xs[0], fx), "fries weave sideways")
 	main.enemies.clear()
 	main.enemies.spawn(EnemyTypes.POPCORN, 0.0, -10.0)
@@ -311,6 +323,29 @@ func _run() -> void:
 	main._steer_homing(0.05)
 	_check(main.bullets.targets[0] == 0, "HOMING ignores enemies outside its lock width")
 
+	main.bullets.clear()
+	main.enemies.clear()
+	main.enemies.spawn(EnemyTypes.JELLY, -0.5, -10.0)
+	main.enemies.spawn(EnemyTypes.JELLY, 0.5, -12.0)
+	main.weapon_level = 3
+	main._fire_volley()
+	main._steer_homing(0.01)
+	_check(main.bullets.count == 2 and main.bullets.targets[0] != main.bullets.targets[1], "HOMING missiles split up over different enemies")
+
+	print("[bouncing donuts]")
+	main.enemies.clear()
+	var dirs := {}
+	for i in 40:
+		main.enemies.spawn(EnemyTypes.DONUT, 0.0, -30.0)
+		dirs[signf(main.enemies.vxs[i])] = true
+	_check(dirs.has(-1.0) and dirs.has(1.0), "donuts pick a random first direction")
+	main.enemies.clear()
+	main.enemies.spawn(EnemyTypes.DONUT, main.enemies.half_width - 0.1, -30.0)
+	main.enemies.vxs[0] = 4.0
+	main.enemies.advance(0.1, 1.0)
+	_check(main.enemies.vxs[0] == -4.0 and main.enemies.xs[0] <= main.enemies.half_width, "donuts bounce off the wall")
+	main.enemies.clear()
+
 	print("[knife aura]")
 	main._begin_stage(0)
 	main.enemies.clear()
@@ -351,36 +386,30 @@ func _run() -> void:
 	print("[weapon choice]")
 	main._begin_stage(0)
 	main.player.position.x = 0.0
-	main._drop_weapon_choice(0.0, tuning.player_z - 3.0)
+	var vxs := {}
 	var colors := {}
+	for trial in 3:
+		main._clear_pickups()
+		main._drop_weapon_choice(0.0, -20.0)
+		for it: Pickup in main._pickups:
+			colors[it.weapon] = true
+			vxs[signf(it.vx) if absf(it.vx) > tuning.item_fall_speed * tan(deg_to_rad(tuning.weapon_choice_spread / 4.0)) + 0.01 else 0.0] = true
+	_check(main._pickups.size() == 3 and colors.size() == 3, "a weapon choice drops red, blue and green")
+	_check(vxs.has(-1.0) and vxs.has(1.0) and vxs.has(0.0), "the three items fly left, straight and right")
+	main._clear_pickups()
+	main._drop_weapon_choice(0.0, tuning.player_z - 3.0)
+	var homing_item: Pickup = null
 	for it: Pickup in main._pickups:
-		colors[it.weapon] = it.position.x
-	_check(main._pickups.size() == 3 and colors.size() == 3, "a weapon choice drops red, blue and green side by side")
-	_check(colors[Weapons.SPREAD] < colors[Weapons.LASER] and colors[Weapons.LASER] < colors[Weapons.HOMING], "choices are ordered left to right")
-	main.player.position.x = colors[Weapons.HOMING]
+		it.vx = 0.0
+		it.position.x = float(it.weapon - 1) * 2.5
+		if it.weapon == Weapons.HOMING:
+			homing_item = it
+	main.player.position.x = homing_item.position.x
 	for i in 20:
 		main._update_pickups(0.05)
 	_check(main.weapon == Weapons.HOMING and main._pickups.is_empty(), "taking one choice removes the others")
-	_check(main.unlocked.has(Weapons.HOMING), "a taken weapon is unlocked for later stages")
-
-	print("[start weapon picker]")
-	main.unlocked.assign([Weapons.SPREAD])
-	main._begin_stage(0)
-	_check(not main.choosing_weapon, "no picker while only SPREAD is unlocked")
-	main.unlocked.assign([Weapons.SPREAD, Weapons.HOMING])
 	main._begin_stage(1)
-	_check(main.choosing_weapon and main._picker.visible and main._picker_row.get_child_count() == 2, "picker shows the unlocked weapons")
-	for i in 60:
-		main._update_wave_state(0.1)
-	_check(main.state == main.State.WAVE_BREAK and main.wave_index == -1, "stage waits until a weapon is chosen")
-	main._choose_start_weapon(Weapons.HOMING)
-	_check(main.weapon == Weapons.HOMING and main.weapon_level == 1 and not main.choosing_weapon, "chosen weapon starts at Lv1")
-	for i in 40:
-		main._update_wave_state(0.1)
-	_check(main.wave_index == 0, "stage starts after the choice")
-	main._start_game()
-	_check(main.unlocked.size() == 1 and main.unlocked[0] == Weapons.SPREAD and not main.choosing_weapon, "new game forgets unlocked weapons")
-	main.unlocked.assign([Weapons.SPREAD])
+	_check(main.weapon == Weapons.SPREAD and main.weapon_level == 1, "the next stage starts with SPREAD Lv1 again")
 
 	print("[items]")
 	main._begin_stage(0)
@@ -396,9 +425,33 @@ func _run() -> void:
 	_check(main.weapon == Weapons.LASER and main.weapon_level == 2, "other color switches weapon and keeps level")
 	var p := Pickup.new()
 	p.setup(Pickup.POWER)
-	for i in 6:
+	main.weapon_level = 2
+	main.power = 0
+	main._collect(p)
+	_check(main.weapon_level == 2 and main.power == 1, "one P only fills a slot at Lv2")
+	main._collect(p)
+	_check(main.weapon_level == 3 and main.power == 0, "full P slots level the weapon up")
+	for i in 7:
 		main._collect(p)
-	_check(main.weapon_level == Weapons.MAX_LEVEL, "P items cap at Lv%d" % Weapons.MAX_LEVEL)
+	_check(main.weapon_level == Weapons.MAX_LEVEL and main.rush_left == 0.0, "P items reach Lv%d" % Weapons.MAX_LEVEL)
+	var blocked: int = main.kcal_blocked
+	for i in 4:
+		main._collect(p)
+	_check(main.weapon_level == Weapons.MAX_LEVEL and is_equal_approx(main.rush_left, tuning.rush_time) and main.kcal_blocked == blocked,
+			"full P slots at max level start RUSH instead of giving score")
+	main.bullets.clear()
+	main.weapon = Weapons.LASER
+	main._fire_timer = 0.0
+	for i in 60:
+		main._update_firing(1.0 / 60.0)
+	var rush_shots: int = main.bullets.count
+	main.bullets.clear()
+	main.rush_left = 0.0
+	main._fire_timer = 0.0
+	for i in 60:
+		main._update_firing(1.0 / 60.0)
+	_check(rush_shots > main.bullets.count * 1.3, "RUSH fires faster (%d vs %d)" % [rush_shots, main.bullets.count])
+	main.bullets.clear()
 	p.free()
 	var w0 := item.weapon
 	item.update(3.0)

@@ -18,8 +18,8 @@ extends Resource
 @export_range(0, 10, 1) var contact_damage := 2
 @export_range(0.0, 3.0, 0.05) var contact_stun := 0.8
 @export_range(0.1, 2.0, 0.05) var contact_radius := 0.45
-## 추적형 적의 좌우 이동 속도 = move_speed * 이 비율
-@export_range(0.0, 1.5, 0.05) var tracking_lateral_ratio := 0.4
+## 도넛이 좌우로 움직이는 속도 (m/s). 도넛마다 ±30% 다르고 벽에 닿으면 튕긴다
+@export_range(0.0, 10.0, 0.25) var donut_bounce_speed := 4.0
 
 @export_group("Weapon (fork)")
 ## 빨강 SPREAD 계열. 레벨별 탄 수 1/2/3/3/4 (weapons.gd)
@@ -43,14 +43,14 @@ extends Resource
 
 @export_group("Weapon (carrot)")
 ## 초록 HOMING 계열. 한 번에 1/1/2/2/3발 (weapons.gd)
-@export_range(0.5, 15.0, 0.25) var homing_fire_rate := 1.75
+@export_range(0.5, 15.0, 0.25) var homing_fire_rate := 4.0
 @export_range(4.0, 60.0, 1.0) var homing_speed := 16.0
 @export_range(0.05, 1.5, 0.05) var homing_radius := 0.3
-@export_range(0.5, 10.0, 0.5) var homing_damage := 1.5
+@export_range(0.5, 10.0, 0.5) var homing_damage := 1.0
 ## 초당 회전 각도(라디안)
 @export_range(0.5, 20.0, 0.5) var homing_turn := 5.0
-## 유도탄이 노릴 수 있는 좌우 폭 (탄 위치 기준 ±m). 이 밖의 적은 쫓지 않는다
-@export_range(0.5, 10.0, 0.25) var homing_lock_width := 2.0
+## 유도탄이 노릴 수 있는 좌우 폭 (플레이어 위치 기준 ±m). 이 밖의 적은 쫓지 않는다
+@export_range(0.5, 10.0, 0.25) var homing_lock_width := 2.5
 
 @export_group("Knife aura")
 ## 보조 무기 칼질 오라. 레벨별 반경, 피해, 간격은 weapons.gd. 여기 값은 전체 배율
@@ -62,6 +62,10 @@ extends Resource
 ## 모든 음식 몬스터의 전진 속도 배율. 종류별 기본 속도(enemy_types.gd)와 스테이지 배율에 곱해진다
 ## 기본 2.0: 젤리가 30m를 약 7.5초에 주파한다
 @export_range(0.25, 5.0, 0.05) var enemy_speed_mult := 2.0
+## 이 웨이브부터 웨이브마다 속도 배율을 단계적으로 올린다 (1부터 셈)
+@export_range(1, 6, 1) var speed_ramp_wave := 3
+## 마지막 웨이브의 속도 배율. ramp 웨이브부터 enemy_speed_mult에서 이 값까지 고르게 오른다
+@export_range(0.25, 6.0, 0.05) var final_speed_mult := 3.0
 ## 새로 스폰되는 음식 몬스터의 HP 배율
 @export_range(0.25, 5.0, 0.25) var enemy_hp_mult := 1.0
 
@@ -98,8 +102,11 @@ extends Resource
 ## 좌우로 흔들리며 떨어지는 속도 (m/s). 벽에 닿으면 튕긴다
 @export_range(0.0, 5.0, 0.1) var item_drift := 0.8
 @export_range(0.2, 2.0, 0.05) var item_pickup_radius := 0.75
-## 상자에서 나란히 떨어지는 무기 아이템 3개 사이 간격 (m). 하나를 먹으면 나머지는 사라진다
-@export_range(1.2, 3.0, 0.1) var weapon_choice_gap := 2.2
+## 상자에서 흩어지는 무기 아이템 3개가 벌어지는 최대 각도 (도). 하나를 먹으면 나머지는 사라진다
+@export_range(5.0, 60.0, 1.0) var weapon_choice_spread := 40.0
+## RUSH(최고 레벨에서 P 칸을 다 채우면 발동)의 지속 시간(초)과 연사 배율
+@export_range(1.0, 20.0, 0.5) var rush_time := 8.0
+@export_range(1.0, 4.0, 0.1) var rush_fire_mult := 1.5
 ## 핫도그를 처치했을 때 P 아이템이 떨어질 확률
 @export_range(0.0, 1.0, 0.05) var power_drop_chance := 0.35
 ## 스테이지마다 떨어지는 물병 수 (다음 스테이지부터 적용)

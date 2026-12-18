@@ -17,7 +17,6 @@ extends Node3D
 ##   --weapon=N           무기 계열 N으로 시작 (0 SPREAD, 1 LASER, 2 HOMING)
 ##   --level=N            무기 레벨 N으로 시작 (1~5)
 ##   --knife=N            칼질 오라 레벨 N으로 시작 (0~5)
-##   --unlock-all         모든 무기 계열을 손에 넣은 상태로 시작 (시작 무기 고르기 확인용)
 ##   --choice-now         스테이지 시작 직후 무기 선택 아이템 3개를 떨어뜨린다
 ##   --debug-panel        디버그 튜닝 패널을 연 상태로 시작
 ##   --debug-group=NAME   튜닝 패널을 열고 NAME 그룹을 펼친 상태로 시작
@@ -63,12 +62,10 @@ var _crate_id := 0
 # 무기 (기획서 4장). 스테이지마다 SPREAD 레벨 1, 칼 레벨 0으로 처음부터 다시 쌓는다.
 var weapon := Weapons.SPREAD
 var weapon_level := 1
-## 이번 게임에서 손에 넣은 무기 계열. 스테이지를 시작할 때 이 중에서 고른다 (새 게임이면 SPREAD만)
-var unlocked: Array[int] = [Weapons.SPREAD]
-## 스테이지 시작 배너에서 시작 무기를 고르는 중
-var choosing_weapon := false
-var _picker: VBoxContainer
-var _picker_row: HBoxContainer
+## 모은 P 아이템 수 (Weapons.P_NEED만큼 모으면 레벨 업, 최고 레벨이면 RUSH)
+var power := 0
+## RUSH 남은 시간(초)
+var rush_left := 0.0
 var _pickup_group := 0
 ## 보조 무기 칼질 오라 레벨 (0 = 없음)
 var knife_level := 0
@@ -104,7 +101,6 @@ var _crate_now := false
 var _weapon_arg := -1
 var _level_arg := 0
 var _knife_arg := 0
-var _unlock_all := false
 var _choice_now := false
 ## 밸런스 측정용 자동 조종: 방어선에 가장 가까운 적을 쫓고, 낮게 떨어진 아이템은 받으러 간다
 var _smart_pilot := false
@@ -177,7 +173,8 @@ func _process(delta: float) -> void:
 		_steer_homing(delta)
 		enemies.split_hp_mult = tuning.enemy_hp_mult
 		bullets.advance(delta, tuning.spawn_z - 3.0, tuning.field_width * 0.5 + 1.0, tuning.defense_z + 3.0)
-		enemies.advance(delta, player.position.x, tuning.move_speed * tuning.tracking_lateral_ratio, _speed_mult())
+		enemies.bounce_speed = tuning.donut_bounce_speed
+		enemies.advance(delta, _speed_mult())
 		_update_crates(delta)
 		_update_pickups(delta)
 		_resolve_bullet_hits()
@@ -192,14 +189,6 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if choosing_weapon:
-		var key := event as InputEventKey
-		if key != null and key.pressed and not key.echo:
-			var i := key.physical_keycode - KEY_1
-			if i >= 0 and i < unlocked.size():
-				_choose_start_weapon(unlocked[i])
-				get_viewport().set_input_as_handled()
-		return
 	if state != State.GAME_OVER and state != State.VICTORY:
 		return
 	var mb := event as InputEventMouseButton
@@ -211,9 +200,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 새 게임: start_stage(또는 --stage)부터 시작한다
 func _start_game() -> void:
-	unlocked = [Weapons.SPREAD]
-	if _unlock_all:
-		unlocked = [Weapons.SPREAD, Weapons.LASER, Weapons.HOMING]
 	var first := _stage_arg if _stage_arg > 0 else tuning.start_stage
 	_begin_stage(clampi(first, 1, StageTable.COUNT) - 1)
 
@@ -232,7 +218,6 @@ func _retry_stage() -> void:
 
 
 ## 스테이지를 처음부터 시작한다. 칼로리 게이지와 무기(메인, 보조)를 모두 처음으로 되돌린다.
-## 손에 넣은 무기가 둘 이상이면 시작 배너에서 레벨 1로 시작할 계열을 고른다 (고를 때까지 웨이브를 기다린다).
 ## 개발용 --weapon, --level, --knife 인자가 있으면 그 상태로 시작한다.
 func _begin_stage(index: int) -> void:
 	stage_index = clampi(index, 0, StageTable.COUNT - 1)
@@ -240,6 +225,8 @@ func _begin_stage(index: int) -> void:
 	weapon = clampi(_weapon_arg, 0, Weapons.COUNT - 1) if _weapon_arg >= 0 else Weapons.SPREAD
 	weapon_level = clampi(_level_arg, 1, Weapons.MAX_LEVEL) if _level_arg > 0 else 1
 	knife_level = clampi(_knife_arg, 0, Weapons.KNIFE_MAX)
+	power = 0
+	rush_left = 0.0
 	_knife_timer = 0.0
 	_crate_drops = 0
 	_apply_knife_level()
@@ -272,38 +259,6 @@ func _begin_stage(index: int) -> void:
 	if _choice_now:
 		_drop_weapon_choice(0.0, -14.0)
 	_spawn_burst(_stress)
-	_show_weapon_picker(_weapon_arg < 0 and not player.autopilot and unlocked.size() > 1)
-
-
-## 시작 무기 고르기 카드를 띄우거나 숨긴다
-func _show_weapon_picker(on: bool) -> void:
-	choosing_weapon = on
-	for c in _picker_row.get_children():
-		_picker_row.remove_child(c)
-		c.queue_free()
-	_picker.visible = on
-	if not on:
-		return
-	for i in unlocked.size():
-		var w := unlocked[i]
-		var b := Button.new()
-		b.text = "%d\n%s" % [i + 1, Weapons.NAMES[w]]
-		b.custom_minimum_size = Vector2(150, 110)
-		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override("font_size", 28)
-		b.add_theme_color_override("font_color", Weapons.COLOR[w])
-		b.add_theme_color_override("font_hover_color", Weapons.COLOR[w].lightened(0.3))
-		b.pressed.connect(_choose_start_weapon.bind(w))
-		_picker_row.add_child(b)
-
-
-func _choose_start_weapon(w: int) -> void:
-	if not choosing_weapon:
-		return
-	weapon = w
-	weapon_level = 1
-	_show_weapon_picker(false)
-	print("[stage] start weapon ", Weapons.NAMES[w])
 
 
 func _wave_count() -> int:
@@ -314,8 +269,22 @@ func _wave_size(i: int) -> int:
 	return maxi(1, roundi(float(_stage.waves[i]) * tuning.wave_size_mult))
 
 
+## 적 전진 속도 배율 = 웨이브 배율 x 스테이지 배율.
+## 웨이브 배율은 speed_ramp_wave(기본 3) 웨이브부터 마지막 웨이브까지 enemy_speed_mult에서
+## final_speed_mult까지 고르게 오른다 (5웨이브 스테이지: 2.0, 2.0, 2.33, 2.67, 3.0).
+## 무기가 세지는 만큼 뒤 웨이브일수록 적도 빨라지게 하기 위해서다. 필드에 있는 적에게도 바로 적용된다.
 func _speed_mult() -> float:
-	return tuning.enemy_speed_mult * float(_stage.speed)
+	return _wave_speed_mult(wave_index) * float(_stage.speed)
+
+
+func _wave_speed_mult(i: int) -> float:
+	var base := tuning.enemy_speed_mult
+	var start := tuning.speed_ramp_wave - 1
+	var last := _wave_count() - 1
+	if i < start or last < start:
+		return base
+	var steps := last - start + 1
+	return lerpf(base, tuning.final_speed_mult, float(i - start + 1) / float(steps))
 
 
 ## 웨이브와 별개로 젤리 n마리를 필드 위쪽에 흩뿌린다 (성능 측정, 디버그용)
@@ -346,8 +315,6 @@ func _update_wave_state(delta: float) -> void:
 					_clear_stage()
 					state = State.VICTORY
 		State.WAVE_BREAK:
-			if choosing_weapon:
-				return
 			_break_timer -= delta
 			if _break_timer <= 0.0:
 				wave_index += 1
@@ -505,10 +472,13 @@ func _pick_type() -> int:
 
 
 func _update_firing(delta: float) -> void:
+	rush_left = maxf(rush_left - delta, 0.0)
 	if _stun_timer > 0.0:
 		_stun_timer -= delta
 		return
 	var rate: float = [tuning.fire_rate, tuning.laser_fire_rate, tuning.homing_fire_rate][weapon]
+	if rush_left > 0.0:
+		rate *= tuning.rush_fire_mult
 	var interval := 1.0 / rate
 	_fire_timer = maxf(_fire_timer - delta, -interval)
 	while _fire_timer <= 0.0:
@@ -540,7 +510,7 @@ func _fire_volley() -> void:
 				var x := clampf(px + (float(s) - float(lines - 1) * 0.5) * tuning.laser_spacing, -half, half)
 				bullets.spawn(BulletPool.LASER, x, z, 0.0, -tuning.laser_speed, dmg, pierce, tuning.laser_radius)
 		Weapons.HOMING:
-			# 좌우로 조금 벌어지며 나가서 앞쪽 좁은 폭 안의 가까운 적을 쫓는다
+			# 좌우로 조금 벌어지며 나가서 앞쪽 폭 안의 가까운 적을 쫓는다
 			var n: int = Weapons.HOMING_SHOTS[lv - 1]
 			for s in n:
 				var side := 1.0 if (s + _volley) % 2 == 0 else -1.0
@@ -550,7 +520,9 @@ func _fire_volley() -> void:
 
 
 ## 유도탄이 앞쪽의 가장 가까운 적을 향해 방향을 튼다. 속력은 그대로다.
-## 탄 위치에서 좌우 homing_lock_width 안의 적만 노린다. 가만히 서서 필드 전체를 막을 수 없게 하기 위해서다.
+## 플레이어 위치에서 좌우 homing_lock_width 안의 적만 새로 노린다. 탄 위치를 기준으로 하면 날아가며
+## 옆 적을 잇달아 잡아 필드 전체를 덮는다. 가만히 서서 필드 전체를 막을 수 없게 하기 위해서다.
+## 이미 다른 유도탄들이 처치할 만큼 노리는 적은 건너뛰어, 몰려오는 적을 나눠 맡는다.
 func _steer_homing(delta: float) -> void:
 	if enemies.count == 0:
 		return
@@ -558,31 +530,40 @@ func _steer_homing(delta: float) -> void:
 	var ezs := enemies.zs
 	var eids := enemies.ids
 	var max_turn := tuning.homing_turn * delta
+	var index_of := {}
+	for e in enemies.count:
+		index_of[eids[e]] = e
+	# 적 ID -> 그 적을 노리는 유도탄들의 피해 합
+	var claimed := {}
+	for b in bullets.count:
+		if bullets.kinds[b] == BulletPool.CARROT and bullets.targets[b] != 0:
+			claimed[bullets.targets[b]] = float(claimed.get(bullets.targets[b], 0.0)) + bullets.damages[b]
 	for b in bullets.count:
 		if bullets.kinds[b] != BulletPool.CARROT:
 			continue
 		var bx := bullets.xs[b]
 		var bz := bullets.zs[b]
 		# 쫓던 적이 살아 있으면 계속 쫓고, 없으면 새로 고른다
-		var target := -1
 		var tid := bullets.targets[b]
-		if tid != 0:
-			for e in enemies.count:
-				if eids[e] == tid:
-					target = e
-					break
+		var target: int = index_of.get(tid, -1)
 		if target < 0 or ezs[target] > bz:
 			target = -1
+			if tid != 0:
+				claimed[tid] = float(claimed.get(tid, 0.0)) - bullets.damages[b]
 			var best := INF
 			for e in enemies.count:
 				var dz := bz - ezs[e]
-				if dz < 0.0 or enemies.hps[e] <= 0.0 or absf(exs[e] - bx) > tuning.homing_lock_width:
+				if dz < 0.0 or enemies.hps[e] <= 0.0 or absf(exs[e] - player.position.x) > tuning.homing_lock_width:
+					continue
+				if float(claimed.get(eids[e], 0.0)) >= enemies.hps[e]:
 					continue
 				var d := dz * dz + (exs[e] - bx) * (exs[e] - bx) * 2.0
 				if d < best:
 					best = d
 					target = e
 			bullets.targets[b] = eids[target] if target >= 0 else 0
+			if target >= 0:
+				claimed[eids[target]] = float(claimed.get(eids[target], 0.0)) + bullets.damages[b]
 		if target < 0:
 			continue
 		var v := Vector2(bullets.vxs[b], bullets.vzs[b])
@@ -680,16 +661,26 @@ func _drop_item(kind: int, x: float, z: float, weapon_kind := -1) -> Pickup:
 	return item
 
 
-## 무기 아이템 3개(빨강, 파랑, 초록)를 왼쪽부터 나란히 떨어뜨린다. 하나를 먹으면 나머지는 사라진다.
-## 지금 무기와 같은 색은 레벨 +1, 다른 색은 레벨을 유지한 채 계열이 바뀐다.
+## 무기 아이템 3개(빨강, 파랑, 초록)가 상자 자리에서 터져 나와 제각각 다른 방향으로 흩어지며 떨어진다.
+## 방향은 왼쪽, 가운데, 오른쪽 몫에서 하나씩 무작위로 뽑고 색도 무작위로 나눈다. 벽에 닿으면 튕긴다.
+## 하나를 먹으면 나머지는 사라진다. 지금 무기와 같은 색은 레벨 +1, 다른 색은 레벨을 유지한 채 계열이 바뀐다.
 func _drop_weapon_choice(x: float, z: float) -> void:
 	_pickup_group += 1
-	var gap := tuning.weapon_choice_gap
-	var half := tuning.field_width * 0.5 - 0.5
-	var cx := clampf(x, -half + gap, half - gap)
-	for w in Weapons.COUNT:
-		var item := _drop_item(Pickup.WEAPON, cx + (float(w) - 1.0) * gap, z, w)
-		item.vx = 0.0
+	var colors: Array[int] = [Weapons.SPREAD, Weapons.LASER, Weapons.HOMING]
+	colors.shuffle()
+	var spread := tuning.weapon_choice_spread
+	for slot in 3:
+		# 몫마다 각도 구간: 왼쪽 [-spread, -spread/3], 가운데 [-spread/4, spread/4], 오른쪽 [spread/3, spread]
+		var a := 0.0
+		match slot:
+			0:
+				a = _rng.randf_range(-spread, -spread / 3.0)
+			1:
+				a = _rng.randf_range(-spread / 4.0, spread / 4.0)
+			_:
+				a = _rng.randf_range(spread / 3.0, spread)
+		var item := _drop_item(Pickup.WEAPON, x, z - _rng.randf_range(0.0, 1.2), colors[slot])
+		item.vx = tuning.item_fall_speed * tan(deg_to_rad(a))
 		item.group = _pickup_group
 
 
@@ -728,30 +719,25 @@ func _update_pickups(delta: float) -> void:
 				_pickups.remove_at(i)
 
 
-## 아이템 효과. 같은 색 무기나 P는 레벨 +1, 다른 색 무기는 레벨을 유지한 채 계열만 바꾼다.
-## 처음 먹은 계열은 손에 넣은 무기(unlocked)가 되어 다음 스테이지부터 시작 무기로 고를 수 있다.
+## 아이템 효과. 같은 색 무기는 레벨 +1, P는 칸을 채우면 레벨 +1, 다른 색 무기는 레벨을 유지한 채 계열만 바꾼다.
 func _collect(item: Pickup) -> void:
 	_items_taken += 1
 	var text := ""
 	match item.kind:
 		Pickup.WEAPON:
-			if not unlocked.has(item.weapon):
-				unlocked.append(item.weapon)
-				unlocked.sort()
 			if item.weapon == weapon:
 				text = _level_up()
 			else:
 				weapon = item.weapon
 				text = "%s Lv%d" % [Weapons.NAMES[weapon], weapon_level]
 		Pickup.POWER:
-			text = _level_up()
+			text = _add_power()
 		Pickup.WATER:
 			hp = mini(hp + tuning.water_heal, tuning.base_hp)
 			text = "KCAL -%d" % tuning.water_heal
 		Pickup.KNIFE:
 			if knife_level >= Weapons.KNIFE_MAX:
-				kcal_blocked += 1000
-				text = "MAX +1000"
+				text = _start_rush()
 			else:
 				knife_level += 1
 				_apply_knife_level()
@@ -760,10 +746,25 @@ func _collect(item: Pickup) -> void:
 	_popups.spawn(player.position.x, tuning.player_z - 1.0, text, item.color().lerp(Color.WHITE, 0.2), 1.3)
 
 
+## P 한 칸을 채운다. 다 차면 레벨 업, 최고 레벨이면 RUSH
+func _add_power() -> String:
+	power += 1
+	var need: int = Weapons.P_NEED[weapon_level - 1]
+	if power < need:
+		return "P %d/%d" % [power, need]
+	power = 0
+	return _level_up()
+
+
+## 잠깐 연사가 빨라진다. 발동 중에 다시 얻으면 시간을 처음으로 되돌린다
+func _start_rush() -> String:
+	rush_left = tuning.rush_time
+	return "RUSH!"
+
+
 func _level_up() -> String:
 	if weapon_level >= Weapons.MAX_LEVEL:
-		kcal_blocked += 1000
-		return "MAX +1000"
+		return _start_rush()
 	weapon_level += 1
 	return "%s Lv%d" % [Weapons.NAMES[weapon], weapon_level]
 
@@ -864,32 +865,6 @@ func _build_hud() -> void:
 	_banner_sub.add_theme_color_override("font_outline_color", Color.BLACK)
 	_banner_sub.add_theme_color_override("font_color", Color(1.0, 0.92, 0.6))
 	$HUD.add_child(_banner_sub)
-	# 시작 무기 고르기 카드 (화면 아래쪽 가운데)
-	_picker = VBoxContainer.new()
-	_picker.name = "WeaponPicker"
-	_picker.anchor_left = 0.0
-	_picker.anchor_right = 1.0
-	_picker.anchor_top = 1.0
-	_picker.anchor_bottom = 1.0
-	_picker.offset_top = -340.0
-	_picker.offset_bottom = -200.0
-	_picker.alignment = BoxContainer.ALIGNMENT_END
-	_picker.add_theme_constant_override("separation", 10)
-	_picker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_picker.visible = false
-	var hint := Label.new()
-	hint.text = "Choose your weapon"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 26)
-	hint.add_theme_constant_override("outline_size", 8)
-	hint.add_theme_color_override("font_outline_color", Color.BLACK)
-	hint.add_theme_color_override("font_color", Color(1.0, 0.92, 0.6))
-	_picker.add_child(hint)
-	_picker_row = HBoxContainer.new()
-	_picker_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_picker_row.add_theme_constant_override("separation", 16)
-	_picker.add_child(_picker_row)
-	$HUD.add_child(_picker)
 
 
 # --- 디버그 튜닝 패널 ---------------------------------------------------------
@@ -959,15 +934,12 @@ func _apply_hud_layout() -> void:
 	center_label.offset_right = free_right
 	center_label.add_theme_font_size_override("font_size", 40 if open else 56)
 	_banner_sub.offset_right = free_right
-	_picker.offset_right = free_right
 	_banner_sub.add_theme_font_size_override("font_size", 22 if open else 28)
 
 
 func _is_pointer_over_debug_ui() -> bool:
 	var mouse := get_viewport().get_mouse_position()
 	if _debug_panel.visible and _debug_panel.get_global_rect().has_point(mouse):
-		return true
-	if _picker.visible and _picker.get_global_rect().has_point(mouse):
 		return true
 	return _tune_button.visible and _tune_button.get_global_rect().has_point(mouse)
 
@@ -1070,7 +1042,7 @@ func _on_kill(t: int, x: float, z: float) -> void:
 		_drop_item(Pickup.POWER, x, z)
 
 
-## 방어선 통과(기획서 2.2)와 추적형 적의 플레이어 접촉(2.3)
+## 방어선 통과(기획서 2.2)와 튕기는 적(도넛)의 플레이어 접촉(2.3)
 func _resolve_enemy_reach() -> void:
 	var px := player.position.x
 	var e := enemies.count - 1
@@ -1078,7 +1050,7 @@ func _resolve_enemy_reach() -> void:
 		var t := enemies.types[e]
 		var r: float = EnemyTypes.RADIUS[t]
 		var z := enemies.zs[e]
-		if EnemyTypes.TRACKING[t] \
+		if EnemyTypes.BOUNCES[t] \
 				and absf(enemies.xs[e] - px) < tuning.contact_radius + r \
 				and absf(z - tuning.player_z) < r + 0.35:
 			if _log_stats:
@@ -1106,18 +1078,21 @@ func _update_shake(delta: float) -> void:
 func _update_hud() -> void:
 	# 칼로리 게이지는 먹은 양(base_hp - hp)이 차오르는 형태로 보여 준다
 	_gauge.set_value(tuning.base_hp - hp, tuning.base_hp)
+	var weapon_text := "%s Lv%d  P %d/%d" % [Weapons.NAMES[weapon], weapon_level, power, Weapons.P_NEED[weapon_level - 1]]
+	if rush_left > 0.0:
+		weapon_text = "%s Lv%d  RUSH %.0fs" % [Weapons.NAMES[weapon], weapon_level, ceilf(rush_left)]
 	var values := [
 		stage_index + 1, StageTable.COUNT,
 		clampi(wave_index + 1, 1, _wave_count()), _wave_count(),
 		kills, _fmt_int(kcal_blocked),
-		Weapons.NAMES[weapon], weapon_level, knife_level,
+		weapon_text, knife_level,
 		enemies.count, bullets.count, Engine.get_frames_per_second(),
 	]
 	if _debug_panel != null and _debug_panel.visible:
 		# 패널이 화면 오른쪽을 덮으므로 남은 왼쪽 폭에 맞게 줄을 나눈다
-		stats_label.text = "Stage %d/%d\nWave %d/%d\nKills %d\nBlocked %s kcal\n%s Lv%d\nKnife Lv%d\nEnemies %d\nBullets %d  FPS %d" % values
+		stats_label.text = "Stage %d/%d\nWave %d/%d\nKills %d\nBlocked %s kcal\n%s\nKnife Lv%d\nEnemies %d\nBullets %d  FPS %d" % values
 	else:
-		stats_label.text = "Stage %d / %d   Wave %d / %d\nKills %d   Blocked %s kcal\n%s Lv%d   Knife Lv%d\nEnemies %d  Bullets %d  FPS %d" % values
+		stats_label.text = "Stage %d / %d   Wave %d / %d\nKills %d   Blocked %s kcal\n%s   Knife Lv%d\nEnemies %d  Bullets %d  FPS %d" % values
 	var sub := ""
 	match state:
 		State.GAME_OVER:
@@ -1137,6 +1112,9 @@ func _update_hud() -> void:
 					sub += "  -  Boss: coming soon"
 			else:
 				center_label.text = "WAVE %d / %d" % [wave_index + 2, _wave_count()]
+				var next_speed := _wave_speed_mult(wave_index + 1)
+				if next_speed > _wave_speed_mult(wave_index) + 0.01:
+					sub = "SPEED UP!  x%.1f" % next_speed
 		_:
 			if _debug_paused:
 				center_label.text = "PAUSED"
@@ -1197,8 +1175,6 @@ func _parse_dev_args() -> void:
 			_level_arg = value.to_int()
 		elif arg.begins_with("--knife="):
 			_knife_arg = value.to_int()
-		elif arg == "--unlock-all":
-			_unlock_all = true
 		elif arg == "--choice-now":
 			_choice_now = true
 		elif arg == "--debug-panel":

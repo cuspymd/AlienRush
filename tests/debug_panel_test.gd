@@ -113,7 +113,7 @@ func _run() -> void:
 	main.enemies.clear()
 	main.enemies.spawn(EnemyTypes.JELLY, 0.0, -20.0)
 	rows.enemy_speed_mult.slider.value = 2.0
-	main.enemies.advance(1.0, 0.0, 0.0, main._speed_mult())
+	main.enemies.advance(1.0, main._speed_mult())
 	_check(is_equal_approx(main.enemies.zs[0], -16.0), "enemy_speed_mult sets advance speed (x2 on stage 1)")
 	rows.enemy_hp_mult.slider.value = 3.0
 	main._spawn_burst(1)

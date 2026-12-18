@@ -67,6 +67,10 @@ var _pickups: Array[Pickup] = []
 var _water_thresholds := PackedInt32Array()
 var _next_water := 0
 var _hotdog_timer := 0.0
+## 시차를 두고 나올 핫도그 수와 다음 핫도그까지 남은 시간
+var _hotdog_queue := 0
+var _hotdog_gap := 0.0
+var _last_hotdog_x := 99.0
 
 ## 적을 X축 칸으로 나눈 공간 격자. 칸마다 적 인덱스 목록.
 var _grid: Array[Array] = []
@@ -111,6 +115,7 @@ func _ready() -> void:
 	_parse_dev_args()
 	player.setup(tuning, camera)
 	_grid_cols = int(ceil(tuning.field_width / GRID_CELL)) + 2
+	enemies.half_width = tuning.field_width * 0.5 - 0.4
 	for c in _grid_cols:
 		_grid.append([])
 	_popups = KcalPopups.new()
@@ -140,6 +145,7 @@ func _process(delta: float) -> void:
 			_update_spawning(delta)
 		_update_firing(delta)
 		_steer_homing(delta)
+		enemies.split_hp_mult = tuning.enemy_hp_mult
 		bullets.advance(delta, tuning.spawn_z - 3.0, tuning.field_width * 0.5 + 1.0, tuning.defense_z + 3.0)
 		enemies.advance(delta, player.position.x, tuning.move_speed * tuning.tracking_lateral_ratio, _speed_mult())
 		_update_crates(delta)
@@ -202,7 +208,9 @@ func _begin_stage(index: int) -> void:
 	kcal_blocked = 0
 	_stun_timer = 0.0
 	_fire_timer = 0.0
-	_hotdog_timer = float(_stage.hotdog_every) * 0.5
+	_hotdog_timer = float(_stage.hotdog_every) * tuning.hotdog_every_mult * 0.5
+	_hotdog_queue = 0
+	_hotdog_gap = 0.0
 	player.position.x = 0.0
 	_reset_crates()
 	_gauge.set_value(0, tuning.base_hp, true)
@@ -279,14 +287,11 @@ func _update_spawning(delta: float) -> void:
 	_spawn_timer -= delta
 	var half := tuning.field_width * 0.5
 	while to_spawn > 0 and _spawn_timer <= 0.0:
-		_spawn_timer += float(_stage.interval) * tuning.spawn_interval_mult
-		var n := mini(to_spawn, _rng.randi_range(tuning.cluster_min, tuning.cluster_max))
-		var cx := _rng.randf_range(-half + 0.8, half - 0.8)
-		for i in n:
-			var x := clampf(cx + _rng.randf_range(-0.9, 0.9), -half + 0.4, half - 0.4)
-			var z := tuning.spawn_z - _rng.randf_range(0.0, 1.5)
-			enemies.spawn(_pick_type(), x, z, tuning.enemy_hp_mult)
-		to_spawn -= n
+		var pattern := StageTable.pick(_stage.patterns, _rng.randf())
+		var n := _spawn_pattern(pattern)
+		# 큰 패턴일수록 다음 패턴까지 오래 기다린다 (interval은 4마리분 간격)
+		_spawn_timer += float(_stage.interval) * tuning.spawn_interval_mult * float(n) / 4.0
+		to_spawn = maxi(to_spawn - n, 0)
 		_spawned_total += n
 		while _next_crate < _crate_thresholds.size() and _spawned_total >= _crate_thresholds[_next_crate]:
 			_next_crate += 1
@@ -297,44 +302,112 @@ func _update_spawning(delta: float) -> void:
 	_update_hotdogs(delta)
 
 
-## 핫도그(돌격형): 웨이브 스폰 중 일정 간격으로 몇 마리씩 따로 나온다.
+## 출현 패턴 하나를 필드 위쪽에 만들고, 웨이브 몫에서 뺄 적 수를 돌려준다 (stage_table.gd 참고).
+## 튼튼한 적(피자, 감자튀김, 팝콘 통)은 여러 마리분으로 센다.
+func _spawn_pattern(pattern: String) -> int:
+	var half := tuning.field_width * 0.5
+	var z0 := tuning.spawn_z
+	var hpm := tuning.enemy_hp_mult
+	var n := 0
+	match pattern:
+		"flood":
+			# 필드 폭 전체에 늘어선 젤리 한 줄. 확산탄에 시원하게 쓸린다
+			var cols := 9
+			for i in cols:
+				var x := -half + 0.55 + (tuning.field_width - 1.1) * float(i) / float(cols - 1)
+				enemies.spawn(EnemyTypes.JELLY, x, z0 - _rng.randf_range(0.0, 0.4), hpm)
+			n = cols
+		"wall":
+			# 나란히 선 피자 3~5개와 그 뒤에 숨은 젤리 무리. 관통탄으로 뚫거나 옆으로 돌아간다
+			var w := _rng.randi_range(3, 5)
+			var span := float(w - 1) * 1.15
+			var cx := _rng.randf_range(-half + 0.6 + span * 0.5, half - 0.6 - span * 0.5)
+			for i in w:
+				enemies.spawn(EnemyTypes.PIZZA, cx - span * 0.5 + float(i) * 1.15, z0, hpm)
+			var behind := _rng.randi_range(4, 7)
+			for i in behind:
+				var x := clampf(cx + _rng.randf_range(-span * 0.5, span * 0.5), -half + 0.4, half - 0.4)
+				enemies.spawn(EnemyTypes.JELLY, x, z0 - 1.2 - _rng.randf_range(0.0, 1.5), hpm)
+			# 피자는 8발이 필요하므로 웨이브 몫을 3마리분으로 센다
+			n = w * 3 + behind
+		"column":
+			# 한 레인에 앞뒤로 늘어선 줄
+			var length := _rng.randi_range(6, 9)
+			var x := _rng.randf_range(-half + 0.6, half - 0.6)
+			for i in length:
+				enemies.spawn(_pick_type(), x, z0 - float(i) * 0.9, hpm)
+			n = length
+		"donut_pack":
+			var cnt := _rng.randi_range(4, 6)
+			var cx := _rng.randf_range(-half + 1.0, half - 1.0)
+			for i in cnt:
+				enemies.spawn(EnemyTypes.DONUT, clampf(cx + _rng.randf_range(-1.0, 1.0), -half + 0.4, half - 0.4),
+						z0 - _rng.randf_range(0.0, 1.5), hpm)
+			n = cnt
+		"fries_line":
+			# 감자튀김 3~4개가 가로로 서서 지그재그로 내려온다
+			var cnt := _rng.randi_range(3, 4)
+			var gap := (tuning.field_width - 1.6) / float(cnt)
+			var off := _rng.randf_range(0.0, gap)
+			for i in cnt:
+				enemies.spawn(EnemyTypes.FRIES, -half + 0.8 + off + float(i) * gap, z0, hpm)
+			# 감자튀김은 2발이 필요하므로 2마리분으로 센다
+			n = cnt * 2
+		"popcorn":
+			# 팝콘 통 1~2개. 처치하면 팝콘 알 4개로 갈라진다 (갈라진 알은 적 수에 세지 않는다)
+			var cnt := _rng.randi_range(1, 2)
+			for i in cnt:
+				enemies.spawn(EnemyTypes.POPCORN, _rng.randf_range(-half + 0.8, half - 0.8), z0 - float(i) * 1.5, hpm)
+			n = cnt * 3
+		_:
+			# cluster: mix 비율로 뽑은 무리
+			var cnt := _rng.randi_range(tuning.cluster_min, maxi(tuning.cluster_min, tuning.cluster_max))
+			var cx := _rng.randf_range(-half + 0.8, half - 0.8)
+			for i in cnt:
+				var x := clampf(cx + _rng.randf_range(-0.9, 0.9), -half + 0.4, half - 0.4)
+				enemies.spawn(_pick_type(), x, z0 - _rng.randf_range(0.0, 1.5), hpm)
+			n = cnt
+	return n
+
+
+## 핫도그(돌격형): 웨이브 스폰 중 일정 간격으로 따로 나온다. 한 무리라도 동시에 나오지 않고
+## 한 마리씩 시차(hotdog_stagger)를 두고 서로 다른 레인에 나온다.
 ## 등장 직후 잠깐 번쩍이며 예고한 뒤 빠르게 달려온다.
 func _update_hotdogs(delta: float) -> void:
-	var every: float = _stage.hotdog_every
+	if _hotdog_queue > 0:
+		_hotdog_gap -= delta
+		if _hotdog_gap <= 0.0:
+			_hotdog_gap = tuning.hotdog_stagger
+			_hotdog_queue -= 1
+			_spawn_hotdog()
+	var every: float = float(_stage.hotdog_every) * tuning.hotdog_every_mult
 	if to_spawn <= 0 or every <= 0.0:
 		return
 	_hotdog_timer -= delta
 	if _hotdog_timer > 0.0:
 		return
 	_hotdog_timer += every * _rng.randf_range(0.75, 1.25)
+	_hotdog_queue += int(_stage.hotdog_group)
+	_hotdog_gap = minf(_hotdog_gap, 0.0)
+
+
+func _spawn_hotdog() -> void:
 	var half := tuning.field_width * 0.5 - 0.6
-	var group: int = _stage.hotdog_group
-	# 한 무리는 서로 다른 레인에 퍼져서 나온다
-	var lanes: Array[float] = []
-	for i in group:
-		var x := 0.0
-		for attempt in 8:
-			x = _rng.randf_range(-half, half)
-			var ok := true
-			for other in lanes:
-				if absf(other - x) < 1.6:
-					ok = false
-			if ok:
-				break
-		lanes.append(x)
-		var z := tuning.spawn_z + 1.0
-		enemies.spawn(EnemyTypes.HOTDOG, x, z, tuning.enemy_hp_mult)
-		_popups.spawn(x, z, "!", EnemyTypes.COLOR[EnemyTypes.HOTDOG].lerp(Color.WHITE, 0.3), 1.8)
+	# 바로 전 핫도그와 다른 레인에 나온다
+	var x := 0.0
+	for attempt in 8:
+		x = _rng.randf_range(-half, half)
+		if absf(x - _last_hotdog_x) >= 2.0:
+			break
+	_last_hotdog_x = x
+	var z := tuning.spawn_z + 1.0
+	enemies.spawn(EnemyTypes.HOTDOG, x, z, tuning.enemy_hp_mult)
+	_popups.spawn(x, z, "!", EnemyTypes.COLOR[EnemyTypes.HOTDOG].lerp(Color.WHITE, 0.3), 1.8)
 
 
 func _pick_type() -> int:
-	var r := _rng.randf()
-	var donut: float = _stage.donut
-	if r < donut:
-		return EnemyTypes.DONUT
-	if r < donut + float(_stage.pizza):
-		return EnemyTypes.PIZZA
-	return EnemyTypes.JELLY
+	var kind := StageTable.pick(_stage.mix, _rng.randf())
+	return EnemyTypes.BY_NAME.get(kind, EnemyTypes.JELLY)
 
 
 func _update_firing(delta: float) -> void:
@@ -598,7 +671,7 @@ func _build_debug_panel() -> void:
 	_debug_panel.setup(tuning)
 	_debug_panel.add_toggle("Pause", func(on: bool) -> void: _debug_paused = on)
 	_debug_panel.add_button("Restart", _retry_stage)
-	_debug_panel.add_button("Prev stage", func() -> void: _begin_stage(stage_index - 1))
+	_debug_panel.add_button("Prev stage", _debug_prev_stage)
 	_debug_panel.add_button("Next stage", func() -> void: _begin_stage(stage_index + 1))
 	_debug_panel.add_button("Crate", func() -> void: _spawn_crate(player.position.x, -14.0))
 	_debug_panel.add_button("Weapon item", func() -> void: _drop_item(Pickup.WEAPON, player.position.x, -10.0))
@@ -623,6 +696,13 @@ func _build_debug_panel() -> void:
 	$HUD.add_child(_tune_button)
 	_tune_button.visible = not _debug_panel.visible
 	_apply_hud_layout()
+
+
+## 이전 스테이지로 옮기면 무기도 새 게임처럼 SPREAD 레벨 1로 되돌린다
+func _debug_prev_stage() -> void:
+	weapon = Weapons.SPREAD
+	weapon_level = 1
+	_begin_stage(stage_index - 1)
 
 
 func _toggle_debug_panel() -> void:

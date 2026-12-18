@@ -22,6 +22,11 @@ var types := PackedInt32Array()
 var ids := PackedInt32Array()
 
 var _next_id := 1
+## 지그재그하는 적이 넘지 않는 좌우 한계 (main.gd가 필드 폭에 맞춰 설정)
+var half_width := 4.6
+## 갈라진 적의 HP 배율 (main.gd가 설정)
+var split_hp_mult := 1.0
+var _time := 0.0
 
 # 처치 연출(납작하게 퍼지며 사라짐)
 var _puff_count := 0
@@ -89,6 +94,26 @@ func _make_mesh(t: int) -> Mesh:
 			var dog := BoxMesh.new()
 			dog.size = Vector3(0.42, 0.36, 0.95)
 			mesh = dog
+		EnemyTypes.FRIES:
+			# 감자튀김: 세워 둔 길쭉한 막대 묶음
+			var fry := BoxMesh.new()
+			fry.size = Vector3(0.38, 0.8, 0.3)
+			mesh = fry
+		EnemyTypes.POPCORN:
+			# 팝콘 통: 위가 넓은 통
+			var bucket := CylinderMesh.new()
+			bucket.top_radius = 0.5
+			bucket.bottom_radius = 0.36
+			bucket.height = 0.8
+			bucket.radial_segments = 10
+			mesh = bucket
+		EnemyTypes.KERNEL:
+			var kernel := SphereMesh.new()
+			kernel.radius = 0.2
+			kernel.height = 0.34
+			kernel.radial_segments = 8
+			kernel.rings = 4
+			mesh = kernel
 		_:
 			# 피자: 세워 든 피자 상자. 넓은 판으로 뒤따르는 음식을 막는다
 			var box := BoxMesh.new()
@@ -137,17 +162,30 @@ func remove_at(e: int) -> void:
 	count -= 1
 
 
-## 체력이 0 이하인 적을 처치 연출과 함께 제거
+## 체력이 0 이하인 적을 처치 연출과 함께 제거. 분열형(팝콘 통)은 작은 적들로 갈라진다.
 func remove_dead() -> void:
+	var splits: Array[Vector3] = []
 	var e := count - 1
 	while e >= 0:
 		if hps[e] <= 0.0:
-			_add_puff(xs[e], zs[e], types[e])
+			var t := types[e]
+			_add_puff(xs[e], zs[e], t)
+			if EnemyTypes.SPLIT_INTO[t] >= 0:
+				splits.append(Vector3(xs[e], zs[e], t))
 			remove_at(e)
 		e -= 1
+	for sp in splits:
+		var t := int(sp.z)
+		var into: int = EnemyTypes.SPLIT_INTO[t]
+		var n: int = EnemyTypes.SPLIT_COUNT[t]
+		for i in n:
+			# 부채꼴로 흩어진다
+			var off := (float(i) - float(n - 1) * 0.5) * 0.55
+			spawn(into, clampf(sp.x + off, -half_width, half_width), sp.y - absf(off) * 0.4, split_hp_mult)
 
 
 func advance(delta: float, player_x: float, lateral_speed: float, speed_mult := 1.0) -> void:
+	_time += delta
 	for e in count:
 		var t := types[e]
 		if waits[e] > 0.0:
@@ -158,6 +196,10 @@ func advance(delta: float, player_x: float, lateral_speed: float, speed_mult := 
 		zs[e] += EnemyTypes.MOVE_SPEED[t] * speed_mult * delta
 		if EnemyTypes.TRACKING[t]:
 			xs[e] = move_toward(xs[e], player_x, lateral_speed * delta)
+		var zig: float = EnemyTypes.ZIGZAG[t]
+		if zig > 0.0:
+			# 적마다 위상이 다른 좌우 흔들림
+			xs[e] = clampf(xs[e] + cos(_time * 2.4 + float(ids[e]) * 1.7) * zig * delta, -half_width, half_width)
 		if flashes[e] > 0.0:
 			flashes[e] -= delta
 	var p := _puff_count - 1

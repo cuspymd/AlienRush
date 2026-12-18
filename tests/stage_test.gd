@@ -46,7 +46,24 @@ func _run() -> void:
 		prev_speed = st.speed
 		print("       stage %d: %d enemies, %d waves, speed x%.2f" % [i + 1, total, (st.waves as Array).size(), st.speed])
 	_check(ok_growth, "enemy count grows and speed never drops stage by stage")
-	_check(float(StageTable.get_stage(0).donut) == 0.0 and float(StageTable.get_stage(0).pizza) == 0.0, "stage 1 is jelly only")
+	_check((StageTable.get_stage(0).mix as Dictionary).keys() == ["jelly"], "stage 1 mixes jelly only")
+	var names_ok := true
+	var all_differ := true
+	var prev_patterns: Array = []
+	for i in StageTable.COUNT:
+		var pats: Array = (StageTable.get_stage(i).patterns as Dictionary).keys()
+		pats.sort()
+		for pn: String in pats:
+			if not StageTable.PATTERNS.has(pn):
+				names_ok = false
+		for kn: String in StageTable.get_stage(i).mix:
+			if not EnemyTypes.BY_NAME.has(kn):
+				names_ok = false
+		if pats == prev_patterns:
+			all_differ = false
+		prev_patterns = pats
+	_check(names_ok, "stage tables only use known patterns and enemy names")
+	_check(all_differ, "each stage uses a different pattern set than the one before")
 
 	print("[stage flow]")
 	_check(main.stage_index == 0 and main.state == main.State.WAVE_BREAK and main.wave_index == -1, "game starts on the stage 1 banner")
@@ -103,10 +120,11 @@ func _run() -> void:
 
 	print("[stage parameters]")
 	main._begin_stage(9)
-	_check(is_equal_approx(main._speed_mult(), 1.25), "stage 10 speed multiplier applies")
+	_check(is_equal_approx(tuning.enemy_speed_mult, 2.5), "default enemy speed is x2.5")
+	_check(is_equal_approx(main._speed_mult(), 2.5 * 1.25), "stage 10 speed multiplier stacks on the default")
 	tuning.enemy_speed_mult = 2.0
 	_check(is_equal_approx(main._speed_mult(), 2.5), "global enemy_speed_mult stacks on stage speed")
-	tuning.enemy_speed_mult = 1.0
+	tuning.enemy_speed_mult = 2.5
 	tuning.wave_size_mult = 0.5
 	_check(main._wave_size(0) == 75, "wave_size_mult scales wave size (150 -> 75)")
 	tuning.wave_size_mult = 1.0
@@ -169,17 +187,77 @@ func _run() -> void:
 	main.enemies.clear()
 	main._hotdog_timer = 0.0
 	main._update_hotdogs(0.016)
+	main._update_hotdogs(0.016)
 	var dog := -1
 	for e in main.enemies.count:
 		if main.enemies.types[e] == EnemyTypes.HOTDOG:
 			dog = e
 	_check(dog >= 0, "stage 1 already sends hot dogs")
 	var z0: float = main.enemies.zs[dog]
-	main.enemies.advance(0.3, 0.0, 0.0, 1.0)
+	main.enemies.advance(0.3, 0.0, 0.0, 2.5)
 	_check(is_equal_approx(main.enemies.zs[dog], z0), "hot dog waits during its wind-up")
-	main.enemies.advance(0.5, 0.0, 0.0, 1.0)
-	main.enemies.advance(1.0, 0.0, 0.0, 1.0)
-	_check(main.enemies.zs[dog] - z0 >= 7.0, "then charges fast (%.1f m in 1 s)" % (main.enemies.zs[dog] - z0))
+	main.enemies.advance(0.5, 0.0, 0.0, 2.5)
+	main.enemies.advance(1.0, 0.0, 0.0, 2.5)
+	_check(main.enemies.zs[dog] - z0 >= 10.0, "then charges fast (%.1f m in 1 s)" % (main.enemies.zs[dog] - z0))
+
+	print("[hot dog stagger]")
+	main._begin_stage(6)
+	main._break_timer = 0.0
+	await process_frame
+	main.enemies.clear()
+	main._hotdog_queue = 0
+	main._hotdog_timer = 0.0
+	main._update_hotdogs(0.016)
+	main._update_hotdogs(0.016)
+	var count_dogs := func() -> Array:
+		var xs := []
+		for e in main.enemies.count:
+			if main.enemies.types[e] == EnemyTypes.HOTDOG:
+				xs.append(main.enemies.xs[e])
+		return xs
+	_check((count_dogs.call() as Array).size() == 1, "a group of 3 starts with only one hot dog")
+	main._update_hotdogs(tuning.hotdog_stagger * 0.5)
+	_check((count_dogs.call() as Array).size() == 1, "the next one waits for the stagger time")
+	main._update_hotdogs(tuning.hotdog_stagger * 0.6)
+	main._update_hotdogs(tuning.hotdog_stagger + 0.01)
+	var dog_xs: Array = count_dogs.call()
+	_check(dog_xs.size() == 3, "all 3 arrive one by one")
+	_check(absf(dog_xs[0] - dog_xs[1]) >= 1.9 and absf(dog_xs[1] - dog_xs[2]) >= 1.9, "consecutive hot dogs use different lanes")
+
+	print("[patterns]")
+	main._begin_stage(0)
+	for pn: String in StageTable.PATTERNS:
+		main.enemies.clear()
+		var made: int = main._spawn_pattern(pn)
+		_check(made > 0 and main.enemies.count > 0, "pattern %s spawns enemies (%d)" % [pn, main.enemies.count])
+	var has_type := func(t: int) -> bool:
+		for e in main.enemies.count:
+			if main.enemies.types[e] == t:
+				return true
+		return false
+	main.enemies.clear()
+	main._spawn_pattern("wall")
+	_check(has_type.call(EnemyTypes.PIZZA) and has_type.call(EnemyTypes.JELLY), "wall = pizzas with jelly behind")
+	main.enemies.clear()
+	main._spawn_pattern("flood")
+	_check(main.enemies.count == 9, "flood spans the field with 9 jellies")
+	main.enemies.clear()
+	main._spawn_pattern("fries_line")
+	var fx: float = main.enemies.xs[0]
+	main.enemies.advance(0.3, 0.0, 0.0, 1.0)
+	_check(has_type.call(EnemyTypes.FRIES) and not is_equal_approx(main.enemies.xs[0], fx), "fries weave sideways")
+	main.enemies.clear()
+	main.enemies.spawn(EnemyTypes.POPCORN, 0.0, -10.0)
+	main.enemies.hps[0] = 0.0
+	main.enemies.remove_dead()
+	_check(main.enemies.count == 4 and main.enemies.types[0] == EnemyTypes.KERNEL, "popcorn bursts into 4 kernels")
+
+	print("[debug prev stage]")
+	main._begin_stage(4)
+	main.weapon = Weapons.LASER
+	main.weapon_level = 4
+	main._debug_prev_stage()
+	_check(main.stage_index == 3 and main.weapon == Weapons.SPREAD and main.weapon_level == 1, "Prev stage resets the weapon to SPREAD Lv1")
 
 	print("[weapons]")
 	main._begin_stage(0)

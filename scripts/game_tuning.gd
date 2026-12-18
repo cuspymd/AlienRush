@@ -52,7 +52,8 @@ extends Resource
 
 @export_group("Enemies")
 ## 모든 음식 몬스터의 전진 속도 배율. 종류별 기본 속도(enemy_types.gd)와 스테이지 배율에 곱해진다
-@export_range(0.25, 3.0, 0.05) var enemy_speed_mult := 1.0
+## 기본 2.5: 젤리가 30m를 약 6초에 주파한다
+@export_range(0.25, 5.0, 0.05) var enemy_speed_mult := 2.5
 ## 새로 스폰되는 음식 몬스터의 HP 배율
 @export_range(0.25, 5.0, 0.25) var enemy_hp_mult := 1.0
 
@@ -67,6 +68,10 @@ extends Resource
 @export_range(1, 20, 1) var cluster_min := 2
 @export_range(1, 30, 1) var cluster_max := 6
 @export_range(0.0, 10.0, 0.5) var wave_break := 3.0
+## 핫도그 출현 간격 배율. 작을수록 자주 나온다
+@export_range(0.2, 4.0, 0.05) var hotdog_every_mult := 1.0
+## 한 무리의 핫도그가 한 마리씩 나오는 시차(초)
+@export_range(0.05, 2.0, 0.05) var hotdog_stagger := 0.45
 ## 스테이지 시작 배너 시간
 @export_range(0.0, 10.0, 0.5) var stage_intro := 2.5
 ## 스테이지 클리어 배너 시간

@@ -32,6 +32,8 @@ const SPLIT_INTO := [-1, -1, -1, -1, -1, KERNEL, -1]
 const SPLIT_COUNT := [0, 0, 0, 0, 0, 4, 0]
 ## 맞을 때마다 떨어뜨리는 부스러기 수 (crumb_pool.gd). 맞을수록 몸도 작아진다
 const CRUMBS := [0, 0, 2, 0, 0, 0, 0]
+## 처치되면 폭탄처럼 터져 주위의 적에게 피해를 주는지 (GameTuning.blast_radius, blast_damage)
+const EXPLODES := [false, false, true, false, false, false, false]
 ## 젤리: 포도색, 도넛: 분홍 글레이즈, 피자: 구운 치즈 주황, 핫도그: 케첩 빨강,
 ## 감자튀김: 노랑, 팝콘 통: 하늘색 줄무늬 통, 팝콘 알: 크림색
 const COLOR := [

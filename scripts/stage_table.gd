@@ -20,7 +20,7 @@ extends RefCounted
 ##                   popcorn     처치하면 팝콘 알 4개로 갈라지는 팝콘 통
 ##   mix           cluster, column에서 뽑는 적 종류 -> 가중치
 ##   speed         전진 속도 배율 (GameTuning.enemy_speed_mult가 곱해진다)
-##   crates        샐러드 박스 수. 무기 아이템과 칼 아이템을 번갈아 떨어뜨린다 (GameTuning.crate_count_add가 더해진다)
+##   crates        샐러드와 브로콜리 수. 번갈아 나온다 (GameTuning.crate_count_add가 더해진다)
 ##   hotdog_every  웨이브 스폰 중 핫도그(돌격형) 무리가 나오는 간격(초) (GameTuning.hotdog_every_mult)
 ##   hotdog_group  한 무리의 핫도그 수. 한 마리씩 시차를 두고 다른 레인에 나온다.
 ##   boss          보스 자리 (아직 보스가 없어 표시만 한다)

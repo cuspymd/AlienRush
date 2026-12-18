@@ -76,6 +76,9 @@ extends Resource
 @export_range(0.0, 5.0, 0.1) var crumb_spread := 2.5
 ## 한 번 맞은 뒤 다른 부스러기에 또 맞지 않는 시간(초). 한 무더기에 한꺼번에 당하지 않게 한다
 @export_range(0.0, 3.0, 0.1) var crumb_grace := 0.8
+## 피자가 죽을 때의 폭발 반경(m)과 주위 적에게 주는 피해. 플레이어와 건강 몬스터는 맞지 않는다
+@export_range(0.0, 6.0, 0.1) var blast_radius := 2.8
+@export_range(0.0, 20.0, 0.5) var blast_damage := 3.0
 
 @export_group("Stages")
 ## 웨이브 구성, 적 조합, 속도는 stage_table.gd에 스테이지별로 있다. 여기 값은 전체에 곱하는 배율.
@@ -97,14 +100,17 @@ extends Resource
 ## 스테이지 클리어 배너 시간
 @export_range(0.0, 10.0, 0.5) var stage_clear_time := 3.0
 
-@export_group("Salad box (2.4)")
-## 스테이지별 상자 수(stage_table.gd)에 더하는 값. 웨이브마다 나눠 웨이브 중반에 나온다. 재시작 시 적용.
+@export_group("Healthy food (2.4)")
+## 샐러드와 브로콜리 수(stage_table.gd)에 더하는 값. 웨이브마다 나눠 웨이브 중반에 나온다. 재시작 시 적용.
 @export_range(-6, 6, 1) var crate_count_add := 0
-## 포크 발사기(초당 6발) 기준 약 1.3초 집중 사격
+## 부수는 데 필요한 발 수. 수박은 0.6배 (supply_crate.gd)
 @export_range(1, 60, 1) var crate_hits := 8
-@export_range(0.2, 5.0, 0.1) var crate_speed := 1.2
-## 웨이브의 적을 다 처치한 뒤 남은 상자가 내려오는 속도 (m/s)
-@export_range(0.2, 15.0, 0.1) var crate_clear_speed := 5.0
+## 내려오는 속도 (m/s). 수박은 1.4배. 비교: 젤리는 첫 웨이브에서 4m/s
+@export_range(0.2, 10.0, 0.1) var crate_speed := 3.0
+## 부수지 못하고 방어선에 닿았을 때 내려가는 칼로리
+@export_range(0, 10, 1) var crate_heal := 2
+## 웨이브의 적을 다 처치한 뒤 남은 건강 몬스터가 내려오는 속도 (m/s)
+@export_range(0.2, 15.0, 0.1) var crate_clear_speed := 6.0
 
 @export_group("Items")
 ## 아이템이 떨어지는 속도 (m/s)
@@ -122,7 +128,7 @@ extends Resource
 ## 스테이지마다 떨어지는 물병 수 (다음 스테이지부터 적용)
 @export_range(0, 6, 1) var water_per_stage := 1
 @export_range(0, 20, 1) var water_heal := 5
-## 폭탄: 스테이지 시작 때 가진 수, 최대로 가질 수 있는 수, 스테이지마다 떨어지는 수(다음 스테이지부터 적용)
+## 폭탄: 스테이지 시작 때 가진 수, 최대로 가질 수 있는 수, 스테이지마다 나오는 수박 수(다음 스테이지부터 적용)
 @export_range(0, 9, 1) var bomb_start := 1
 @export_range(1, 9, 1) var bomb_max := 3
 @export_range(0, 6, 1) var bomb_per_stage := 2

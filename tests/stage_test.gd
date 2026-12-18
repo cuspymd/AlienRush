@@ -186,6 +186,37 @@ func _run() -> void:
 	main._begin_stage(0)
 	_check(main._crumbs.count == 0, "crumbs are cleared with the stage")
 
+	print("[pizza blast]")
+	main._begin_stage(0)
+	main.enemies.clear()
+	main.to_spawn = 0
+	main.player.position.x = 0.0
+	main.hp = 20
+	var blast_z: float = tuning.player_z - 0.5
+	main.enemies.spawn(EnemyTypes.PIZZA, 0.0, blast_z)
+	main.enemies.spawn(EnemyTypes.JELLY, 1.5, blast_z)
+	main.enemies.spawn(EnemyTypes.JELLY, 4.5, blast_z)
+	main._spawn_crate(SupplyCrate.SALAD, 1.0, blast_z)
+	var salad_hits: int = main._crates[0].hits_left
+	main.enemies.damage(0, 99.0)
+	main._on_kill(EnemyTypes.PIZZA, 0.0, blast_z)
+	main.enemies.remove_dead()
+	main._update_blasts(0.01)
+	_check(main.enemies.count == 2, "the blast waits a moment")
+	main._update_blasts(0.1)
+	_check(main.enemies.count == 1 and main.enemies.xs[0] > 4.0, "a dying pizza takes nearby enemies with it")
+	_check(main.hp == 20 and main._stun_timer == 0.0 and main._crumbs.count == 0, "the blast does not hurt the player")
+	_check(main._crates[0].hits_left == salad_hits, "the blast leaves healthy food alone")
+	main.enemies.clear()
+	main.enemies.spawn(EnemyTypes.PIZZA, 1.0, -10.0)
+	main.enemies.spawn(EnemyTypes.JELLY, 3.2, -10.0)
+	main.enemies.damage(0, 3.0)
+	main._on_kill(EnemyTypes.PIZZA, -1.0, -10.0)
+	for i in 30:
+		main._update_blasts(1.0 / 60.0)
+	_check(main.enemies.count == 0 and main._blasts.is_empty(), "a weakened pizza chains into the next blast")
+	main._begin_stage(0)
+
 	print("[crate timing]")
 	var timing_ok := true
 	var every_wave := true
@@ -214,13 +245,13 @@ func _run() -> void:
 	main._begin_wave()
 	_check(main._spawned_total == 140, "spawn count is realigned at every wave")
 	main.to_spawn = 10
-	main._spawn_crate(0.0, -20.0)
+	main._spawn_crate(SupplyCrate.SALAD, 0.0, -20.0)
 	main._update_crates(1.0)
-	_check(is_equal_approx(main._crates[0].position.z, -20.0 + tuning.crate_speed), "crate drifts slowly during the fight")
+	_check(is_equal_approx(main._crates[0].position.z, -20.0 + tuning.crate_speed), "healthy food keeps its own speed during the fight")
 	main.to_spawn = 0
 	main.enemies.clear()
 	main._update_crates(1.0)
-	_check(is_equal_approx(main._crates[0].position.z, -20.0 + tuning.crate_speed + tuning.crate_clear_speed), "crate comes down fast once the field is clear")
+	_check(is_equal_approx(main._crates[0].position.z, -20.0 + tuning.crate_speed + tuning.crate_clear_speed), "healthy food comes down faster once the field is clear")
 
 	print("[kcal gauge]")
 	main._begin_stage(0)
@@ -488,24 +519,40 @@ func _run() -> void:
 	k.free()
 	_check(main.knife_level == 2 and is_equal_approx(main._knife_aura.radius, Weapons.KNIFE_RADIUS[1]), "knife item levels the aura and grows its radius")
 
-	print("[crate drops]")
+	print("[healthy food]")
 	main._begin_stage(0)
-	main._crate_drops = 0
 	main.knife_level = 0
 	main.homing_level = 0
-	var c1 := SupplyCrate.new()
-	main.add_child(c1)
-	main._crates.append(c1)
-	main._open_crate(c1)
-	var c2 := SupplyCrate.new()
-	main.add_child(c2)
-	main._crates.append(c2)
-	main._open_crate(c2)
+	_check(main._next_crate_kind() == SupplyCrate.BROCCOLI and main._next_crate_kind() == SupplyCrate.SALAD, "broccoli and salad take turns")
+	main.knife_level = Weapons.KNIFE_MAX
+	main.homing_level = Weapons.HOMING_MAX
+	_check(main._next_crate_kind() == SupplyCrate.SALAD, "no broccoli once both sub weapons are maxed")
+	main.knife_level = 0
+	main.homing_level = 0
+	main._spawn_crate(SupplyCrate.MELON, 0.0, -10.0)
+	_check(main._crates[0].hits_left < tuning.crate_hits, "melon is easier to break")
+	main._open_crate(main._crates[0])
+	_check(main._pickups.size() == 1 and main._pickups[0].kind == Pickup.BOMB and main._crates.is_empty(), "melon drops a bomb")
+	main._clear_pickups()
+	main.hp = 10
+	main._spawn_crate(SupplyCrate.SALAD, 0.0, tuning.defense_z - 0.1)
+	main._update_crates(0.2)
+	_check(main.hp == 10 + tuning.crate_heal and main._crates.is_empty() and main._pickups.is_empty(), "unbroken healthy food lowers the kcal gauge at the line")
+	main.hp = tuning.base_hp
+	main._spawn_crate(SupplyCrate.SALAD, 0.0, tuning.defense_z - 0.1)
+	main._update_crates(0.2)
+	_check(main.hp == tuning.base_hp, "the gauge never goes below empty")
+	main._spawn_crate(SupplyCrate.BROCCOLI, 0.0, -20.0)
+	main._update_crates(0.5)
+	_check(absf(main._crates[0].position.x) > 0.3, "broccoli sways sideways")
+	main._open_crate(main._crates[0])
+	main._spawn_crate(SupplyCrate.SALAD, 0.0, -20.0)
+	main._open_crate(main._crates[0])
 	var kinds := []
 	for it: Pickup in main._pickups:
 		kinds.append(it.kind)
-	_check(kinds == [Pickup.KNIFE, Pickup.HOMING, Pickup.WEAPON, Pickup.WEAPON], "salad boxes alternate a sub weapon choice and a main weapon choice")
-	_check(main._pickups[0].group == main._pickups[1].group and main._pickups[1].group != main._pickups[2].group, "each box is its own choice group")
+	_check(kinds == [Pickup.KNIFE, Pickup.HOMING, Pickup.WEAPON, Pickup.WEAPON], "broccoli drops sub weapons, salad drops main weapons")
+	_check(main._pickups[0].group == main._pickups[1].group and main._pickups[1].group != main._pickups[2].group, "each one is its own choice group")
 	main._clear_pickups()
 	main.knife_level = Weapons.KNIFE_MAX
 	main._drop_sub_choice(0.0, -10.0)

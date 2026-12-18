@@ -119,7 +119,7 @@ func _build() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.add_theme_font_size_override("font_size", 15)
 	_status.add_theme_color_override("font_color", Color(0.7, 0.75, 0.8))
-	_status.text = "HP, wave_sizes, crates_per_stage: applied on Restart"
+	_status.text = "HP, crate_count_add: next stage. start_stage: new game"
 	root.add_child(_status)
 
 	_scroll = ScrollContainer.new()

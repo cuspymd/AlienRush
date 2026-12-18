@@ -15,6 +15,8 @@ const MAX_RADIUS := 0.55
 const HEIGHT := [0.28, 0.12, 0.45]
 ## 방어선 통과 피해 (기획서 2.2)
 const LINE_DAMAGE := [1, 1, 3]
+## 처치 시 떠오르는 칼로리 숫자 (연출용, 게임 규칙에는 영향 없음)
+const KCAL := [80, 250, 800]
 ## 플레이어 X좌표 추적 여부 (기획서 2.3)
 const TRACKING := [false, true, false]
 ## 젤리: 포도색(초록 샐러드 박스와 구분), 도넛: 분홍 글레이즈, 피자: 구운 치즈 주황

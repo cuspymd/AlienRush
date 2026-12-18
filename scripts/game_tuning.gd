@@ -1,6 +1,6 @@
 class_name GameTuning
 extends Resource
-## 플레이 테스트용 튜닝값 모음. 기획서 v0.3의 2.1~2.4 시작값을 따른다.
+## 플레이 테스트용 튜닝값 모음. 기획서 v0.3의 2.1~2.5 시작값을 따른다.
 ## @export_range가 붙은 값은 디버그 튜닝 패널(F1)에 슬라이더로 자동 등록된다.
 ## 범위 지정이 없는 값(필드 규격 등)은 패널에서 읽기 전용으로 표시된다.
 
@@ -31,26 +31,30 @@ extends Resource
 @export var muzzle_offset_z := -0.6
 
 @export_group("Enemies")
-## 모든 음식 몬스터의 전진 속도 배율 (기본값은 enemy_types.gd)
+## 모든 음식 몬스터의 전진 속도 배율. 종류별 기본 속도(enemy_types.gd)와 스테이지 배율에 곱해진다
 @export_range(0.25, 3.0, 0.05) var enemy_speed_mult := 1.0
 ## 새로 스폰되는 음식 몬스터의 HP 배율
 @export_range(0.25, 5.0, 0.25) var enemy_hp_mult := 1.0
 
-@export_group("Waves")
-## 재시작 시 적용
-@export var wave_sizes := PackedInt32Array([60, 100, 150])
-@export_range(0.05, 2.0, 0.05) var spawn_interval := 0.45
+@export_group("Stages")
+## 웨이브 구성, 적 조합, 속도는 stage_table.gd에 스테이지별로 있다. 여기 값은 전체에 곱하는 배율.
+## 게임 시작(실행, 전체 클리어 후 재시작) 시 적용. 진행 중에는 패널의 Prev/Next 버튼으로 옮긴다.
+@export_range(1, 10, 1) var start_stage := 1
+## 웨이브별 적 수 배율. 다음 웨이브부터 적용
+@export_range(0.1, 3.0, 0.05) var wave_size_mult := 1.0
+## 스폰 간격 배율. 작을수록 빽빽하다
+@export_range(0.25, 3.0, 0.05) var spawn_interval_mult := 1.0
 @export_range(1, 20, 1) var cluster_min := 2
 @export_range(1, 30, 1) var cluster_max := 6
-## 도넛(추적형) 비율
-@export_range(0.0, 1.0, 0.01) var tracking_ratio := 0.08
-## 피자(방패형) 비율
-@export_range(0.0, 1.0, 0.01) var pizza_ratio := 0.05
 @export_range(0.0, 10.0, 0.5) var wave_break := 3.0
+## 스테이지 시작 배너 시간
+@export_range(0.0, 10.0, 0.5) var stage_intro := 2.5
+## 스테이지 클리어 배너 시간
+@export_range(0.0, 10.0, 0.5) var stage_clear_time := 3.0
 
 @export_group("Salad box (2.4)")
-## 스테이지 전체 동안 나오는 상자 수. 스폰된 적 수 기준으로 고르게 배치한다. 재시작 시 적용.
-@export_range(0, 12, 1) var crates_per_stage := 4
+## 스테이지별 상자 수(stage_table.gd)에 더하는 값. 스폰된 적 수 기준으로 고르게 배치한다. 재시작 시 적용.
+@export_range(-6, 6, 1) var crate_count_add := 0
 ## 포크 발사기(초당 6발) 기준 약 2초 집중 사격
 @export_range(1, 60, 1) var crate_hits := 12
 @export_range(0.2, 5.0, 0.1) var crate_speed := 1.2

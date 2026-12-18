@@ -30,7 +30,7 @@ func _run() -> void:
 
 	print("[rows]")
 	_check(rows.has("fire_rate") and rows.has("enemy_speed_mult") and rows.has("crate_hits"), "range rows are generated")
-	_check(rows.has("wave_sizes") and rows.wave_sizes.has("edit"), "wave_sizes gets a text field")
+	_check(rows.has("start_stage") and rows.has("wave_size_mult") and rows.has("crate_count_add"), "stage rows are generated")
 	_check(not rows.has("field_width"), "field_width is read-only (no editable row)")
 
 	print("[groups]")
@@ -86,22 +86,19 @@ func _run() -> void:
 	_check(not (panel._groups["Player"].button as Button).text.contains("changed") \
 			or (panel._groups["Player"].button as Button).text.contains("(1 changed)"), "other group headers are unaffected")
 
-	print("[wave_sizes]")
-	panel._set_array("wave_sizes", "10, 20, x, 30")
-	_check(tuning.wave_sizes == PackedInt32Array([10, 20, 30]), "comma list is parsed, junk skipped")
-	panel._set_array("wave_sizes", "abc")
-	_check(tuning.wave_sizes == PackedInt32Array([10, 20, 30]), "invalid input keeps previous value")
+	rows.wave_size_mult.slider.value = 0.5
+	_check(is_equal_approx(tuning.wave_size_mult, 0.5), "slider sets wave_size_mult")
 
 	print("[save / load / defaults]")
 	panel._save()
 	_check(FileAccess.file_exists(TEST_SAVE), "save writes a file")
 	panel._reset_defaults()
 	_check(is_equal_approx(tuning.fire_rate, 6.0) and tuning.base_hp == 20, "defaults restore values")
-	_check(tuning.wave_sizes == PackedInt32Array([60, 100, 150]), "defaults restore wave_sizes")
+	_check(is_equal_approx(tuning.wave_size_mult, 1.0), "defaults restore wave_size_mult")
 	_check(is_equal_approx(rows.fire_rate.slider.value, 6.0), "defaults refresh the UI")
 	panel._load()
 	_check(is_equal_approx(tuning.fire_rate, 7.5) and tuning.base_hp == 33, "load restores saved values")
-	_check(tuning.wave_sizes == PackedInt32Array([10, 20, 30]), "load restores wave_sizes")
+	_check(is_equal_approx(tuning.wave_size_mult, 0.5), "load restores wave_size_mult")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
 
 	print("[live effect]")
@@ -116,8 +113,8 @@ func _run() -> void:
 	main.enemies.clear()
 	main.enemies.spawn(EnemyTypes.JELLY, 0.0, -20.0)
 	rows.enemy_speed_mult.slider.value = 2.0
-	main.enemies.advance(1.0, 0.0, 0.0, tuning.enemy_speed_mult)
-	_check(is_equal_approx(main.enemies.zs[0], -16.0), "enemy_speed_mult doubles advance speed")
+	main.enemies.advance(1.0, 0.0, 0.0, main._speed_mult())
+	_check(is_equal_approx(main.enemies.zs[0], -16.0), "enemy_speed_mult doubles advance speed (stage 1 speed x1.0)")
 	rows.enemy_hp_mult.slider.value = 3.0
 	main._spawn_burst(1)
 	_check(is_equal_approx(main.enemies.hps[main.enemies.count - 1], 3.0), "enemy_hp_mult applies to new spawns")

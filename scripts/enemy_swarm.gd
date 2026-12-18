@@ -14,6 +14,8 @@ var count := 0
 var xs := PackedFloat32Array()
 var zs := PackedFloat32Array()
 var hps := PackedFloat32Array()
+## 스폰할 때의 HP (부스러기를 떨어뜨리는 적이 얼마나 줄었는지 표시용)
+var max_hps := PackedFloat32Array()
 var flashes := PackedFloat32Array()
 ## 남은 예고 시간. 0보다 크면 제자리에서 번쩍이며 기다린다 (돌격형)
 var waits := PackedFloat32Array()
@@ -47,6 +49,7 @@ func _ready() -> void:
 	xs.resize(CAPACITY)
 	zs.resize(CAPACITY)
 	hps.resize(CAPACITY)
+	max_hps.resize(CAPACITY)
 	flashes.resize(CAPACITY)
 	waits.resize(CAPACITY)
 	vxs.resize(CAPACITY)
@@ -139,6 +142,7 @@ func spawn(t: int, x: float, z: float, hp_mult := 1.0) -> void:
 	xs[count] = x
 	zs[count] = z
 	hps[count] = EnemyTypes.HP[t] * hp_mult
+	max_hps[count] = hps[count]
 	flashes[count] = 0.0
 	waits[count] = EnemyTypes.WINDUP[t]
 	vxs[count] = 0.0
@@ -163,6 +167,7 @@ func remove_at(e: int) -> void:
 		xs[e] = xs[last]
 		zs[e] = zs[last]
 		hps[e] = hps[last]
+		max_hps[e] = max_hps[last]
 		flashes[e] = flashes[last]
 		waits[e] = waits[last]
 		vxs[e] = vxs[last]
@@ -244,6 +249,11 @@ func render(time: float) -> void:
 				col = base_col.lerp(Color.WHITE, blink * 0.8)
 				s = 1.0 + blink * 0.25
 			var y := y0
+			if EnemyTypes.CRUMBS[t] > 0:
+				# 뜯겨 나간 만큼 작아진다 (판정 크기는 그대로). 바닥에 붙어 있게 높이도 맞춘다
+				var left := 0.55 + 0.45 * clampf(hps[e] / max_hps[e], 0.0, 1.0)
+				s *= left
+				y *= left
 			if t == EnemyTypes.JELLY:
 				y += absf(sin(time * 7.0 + float(ids[e]) * 1.7)) * 0.18
 			var o := n * STRIDE

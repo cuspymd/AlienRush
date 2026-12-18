@@ -98,7 +98,7 @@ func _run() -> void:
 	print("[game over -> retry]")
 	main._break_timer = 0.0
 	await process_frame
-	main.weapon = Weapons.HOMING
+	main.weapon = Weapons.LASER
 	main.weapon_level = 5
 	main._damage_line(999, 0.0, 0.0)
 	_check(main.state == main.State.GAME_OVER, "full gauge -> GAME_OVER")
@@ -148,6 +148,79 @@ func _run() -> void:
 	main._begin_stage(0)
 	_check(main._crate_thresholds.size() == int(StageTable.get_stage(0).crates) + 2, "crate_count_add adds crates (+2)")
 	tuning.crate_count_add = 0
+
+	print("[pizza crumbs]")
+	main._begin_stage(0)
+	main.enemies.clear()
+	main.bullets.clear()
+	main.enemies.spawn(EnemyTypes.PIZZA, 0.0, -5.0)
+	main.enemies.spawn(EnemyTypes.JELLY, 3.0, -5.0)
+	main.bullets.spawn(BulletPool.FORK, 0.0, -4.0, 0.0, -30.0, 1.0, 0, 0.3)
+	main.bullets.spawn(BulletPool.FORK, 3.0, -4.0, 0.0, -30.0, 1.0, 0, 0.3)
+	main.bullets.advance(0.1, -40.0)
+	main._resolve_bullet_hits()
+	_check(main._crumbs.count == EnemyTypes.CRUMBS[EnemyTypes.PIZZA], "only the pizza drops crumbs when hit")
+	main._crumbs.clear()
+	main.player.position.x = 0.0
+	main.hp = 20
+	main._crumb_grace = 0.0
+	main._crumb_kcal = 0.0
+	for i in 3:
+		main._crumbs.spawn(0.0, -1.0, 0.0, 5.0)
+	for i in 30:
+		main._update_crumbs(1.0 / 60.0)
+	_check(is_equal_approx(main._crumb_kcal, 0.25) and main.hp == 20, "a clump of crumbs counts once, for 0.25 kcal")
+	for n in 3:
+		main._crumb_grace = 0.0
+		main._crumbs.spawn(0.0, -0.1, 0.0, 5.0)
+		main._update_crumbs(1.0 / 60.0)
+	_check(main.hp == 19, "four crumbs fill one kcal")
+	for i in 60:
+		main._update_crumbs(1.0 / 60.0)
+	main._crumbs.spawn(3.0, -1.0, 0.0, 5.0)
+	for i in 60:
+		main._update_crumbs(1.0 / 60.0)
+	_check(main.hp == 19 and main._crumbs.count == 0, "dodged crumbs disappear without harm")
+	_check(main._stun_timer == 0.0, "crumbs do not stop the player from shooting")
+	main._crumbs.spawn(3.0, -1.0, 0.0, 5.0)
+	main._begin_stage(0)
+	_check(main._crumbs.count == 0, "crumbs are cleared with the stage")
+
+	print("[crate timing]")
+	var timing_ok := true
+	var every_wave := true
+	for si in StageTable.COUNT:
+		main._begin_stage(si)
+		var start := 0
+		for wi in main._wave_count():
+			var size: int = main._wave_size(wi)
+			var found := 0
+			for at: int in main._crate_thresholds:
+				if at > start and at <= start + size:
+					found += 1
+					var f := float(at - start) / float(size)
+					if f < 0.2 or f > 0.8:
+						timing_ok = false
+			if found == 0:
+				every_wave = false
+			start += size
+	_check(every_wave, "every wave of every stage has a crate")
+	_check(timing_ok, "crates come in the middle of a wave (20-80%)")
+	main._begin_stage(0)
+	_check(main._crates_per_wave(7) == PackedInt32Array([1, 1, 1, 2, 2]), "extra crates go to the later waves")
+	_check(main._crates_per_wave(2) == PackedInt32Array([1, 1, 0, 0, 0]), "few crates go to the first waves")
+	_check(main._crates_per_wave(0) == PackedInt32Array([0, 0, 0, 0, 0]), "zero crates is fine")
+	main.wave_index = 2
+	main._begin_wave()
+	_check(main._spawned_total == 140, "spawn count is realigned at every wave")
+	main.to_spawn = 10
+	main._spawn_crate(0.0, -20.0)
+	main._update_crates(1.0)
+	_check(is_equal_approx(main._crates[0].position.z, -20.0 + tuning.crate_speed), "crate drifts slowly during the fight")
+	main.to_spawn = 0
+	main.enemies.clear()
+	main._update_crates(1.0)
+	_check(is_equal_approx(main._crates[0].position.z, -20.0 + tuning.crate_speed + tuning.crate_clear_speed), "crate comes down fast once the field is clear")
 
 	print("[kcal gauge]")
 	main._begin_stage(0)
@@ -300,13 +373,12 @@ func _run() -> void:
 	main._fire_volley()
 	_check(main.bullets.count == 2 and main.bullets.pierce[0] == 3, "LASER Lv5 fires 2 lines that pierce 3")
 	main.bullets.clear()
-	main.weapon = Weapons.HOMING
-	main.weapon_level = 1
+	main.homing_level = 1
 	main.enemies.clear()
 	main.enemies.spawn(EnemyTypes.JELLY, 1.8, -10.0)
 	main.player.position.x = 0.0
 	main._volley = 1
-	main._fire_volley()
+	main._fire_homing()
 	var vx0: float = main.bullets.vxs[0]
 	for i in 30:
 		main._steer_homing(0.05)
@@ -317,7 +389,7 @@ func _run() -> void:
 	main.enemies.clear()
 	main.enemies.spawn(EnemyTypes.JELLY, 4.5, -10.0)
 	main._volley = 1
-	main._fire_volley()
+	main._fire_homing()
 	var mx: float = main.bullets.xs[0]
 	main._steer_homing(0.05)
 	main._steer_homing(0.05)
@@ -327,10 +399,58 @@ func _run() -> void:
 	main.enemies.clear()
 	main.enemies.spawn(EnemyTypes.JELLY, -0.5, -10.0)
 	main.enemies.spawn(EnemyTypes.JELLY, 0.5, -12.0)
-	main.weapon_level = 3
-	main._fire_volley()
+	main.homing_level = 3
+	main._fire_homing()
 	main._steer_homing(0.01)
 	_check(main.bullets.count == 2 and main.bullets.targets[0] != main.bullets.targets[1], "HOMING missiles split up over different enemies")
+
+	main.bullets.clear()
+	main.homing_level = 1
+	main._homing_timer = 0.0
+	main._update_homing(0.016)
+	main._update_homing(0.016)
+	_check(main.bullets.count == 1, "HOMING fires on its own interval")
+	main.homing_level = 0
+	main._homing_timer = 0.0
+	main._update_homing(0.016)
+	_check(main.bullets.count == 1, "HOMING does not fire before it is picked up")
+	main.bullets.clear()
+
+	print("[bomb]")
+	main._begin_stage(0)
+	_check(main.bombs == tuning.bomb_start and main._bomb_thresholds.size() == tuning.bomb_per_stage, "a stage starts with a bomb and schedules more")
+	main._break_timer = 0.0
+	await process_frame
+	main.enemies.clear()
+	main._use_bomb()
+	_check(main.bombs == tuning.bomb_start, "no bomb is wasted on an empty field")
+	main.to_spawn = 0
+	for z in [-2.0, -15.0, -28.0]:
+		main.enemies.spawn(EnemyTypes.PIZZA, 0.0, z)
+	main.enemies.spawn(EnemyTypes.POPCORN, 3.0, -10.0)
+	main._crumbs.spawn(2.0, -1.0, 0.0, 0.1)
+	var before_kills: int = main.kills
+	main._use_bomb()
+	main._update_bomb(0.1)
+	_check(main.enemies.count > 1 and main.enemies.count < 4 and main._crumbs.count == 0, "the wave sweeps from the player upward")
+	for i in 60:
+		main._update_bomb(1.0 / 60.0)
+	_check(main.enemies.count == 0 and main.kills == before_kills + 8, "the bomb clears the field, popcorn kernels included")
+	_check(main.bombs == tuning.bomb_start - 1 and not main._bomb_wave.active, "it costs one bomb")
+	main.bombs = 0
+	main.enemies.spawn(EnemyTypes.JELLY, 0.0, -10.0)
+	main._use_bomb()
+	_check(not main._bomb_wave.active, "no bomb, no blast")
+	for i in 5:
+		main._collect(main._drop_item(Pickup.BOMB, 0.0, -10.0))
+	_check(main.bombs == tuning.bomb_max, "bomb items stack up to the limit")
+	main._clear_pickups()
+	main._debug_paused = true
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_SPACE
+	_check(key.is_action("bomb") and not key.is_action("restart"), "Space is the bomb key and no longer restarts")
+	main._debug_paused = false
+	main.enemies.clear()
 
 	print("[bouncing donuts]")
 	main.enemies.clear()
@@ -371,6 +491,8 @@ func _run() -> void:
 	print("[crate drops]")
 	main._begin_stage(0)
 	main._crate_drops = 0
+	main.knife_level = 0
+	main.homing_level = 0
 	var c1 := SupplyCrate.new()
 	main.add_child(c1)
 	main._crates.append(c1)
@@ -379,9 +501,20 @@ func _run() -> void:
 	main.add_child(c2)
 	main._crates.append(c2)
 	main._open_crate(c2)
-	_check(main._pickups.size() == 4 and main._pickups[0].kind == Pickup.KNIFE and main._pickups[1].kind == Pickup.WEAPON,
-			"salad boxes drop knife first, then weapon items")
+	var kinds := []
+	for it: Pickup in main._pickups:
+		kinds.append(it.kind)
+	_check(kinds == [Pickup.KNIFE, Pickup.HOMING, Pickup.WEAPON, Pickup.WEAPON], "salad boxes alternate a sub weapon choice and a main weapon choice")
+	_check(main._pickups[0].group == main._pickups[1].group and main._pickups[1].group != main._pickups[2].group, "each box is its own choice group")
 	main._clear_pickups()
+	main.knife_level = Weapons.KNIFE_MAX
+	main._drop_sub_choice(0.0, -10.0)
+	_check(main._pickups.size() == 1 and main._pickups[0].kind == Pickup.HOMING, "a maxed sub weapon is no longer offered")
+	main._collect(main._pickups[0])
+	_check(main.homing_level == 1, "the carrot item levels HOMING")
+	main._clear_pickups()
+	main.knife_level = 0
+	main.homing_level = 0
 
 	print("[weapon choice]")
 	main._begin_stage(0)
@@ -393,21 +526,21 @@ func _run() -> void:
 		main._drop_weapon_choice(0.0, -20.0)
 		for it: Pickup in main._pickups:
 			colors[it.weapon] = true
-			vxs[signf(it.vx) if absf(it.vx) > tuning.item_fall_speed * tan(deg_to_rad(tuning.weapon_choice_spread / 4.0)) + 0.01 else 0.0] = true
-	_check(main._pickups.size() == 3 and colors.size() == 3, "a weapon choice drops red, blue and green")
-	_check(vxs.has(-1.0) and vxs.has(1.0) and vxs.has(0.0), "the three items fly left, straight and right")
+			vxs[signf(it.vx)] = true
+	_check(main._pickups.size() == 2 and colors.size() == 2, "a weapon choice drops red and blue")
+	_check(vxs.has(-1.0) and vxs.has(1.0), "the two items fly left and right")
 	main._clear_pickups()
 	main._drop_weapon_choice(0.0, tuning.player_z - 3.0)
-	var homing_item: Pickup = null
+	var laser_item: Pickup = null
 	for it: Pickup in main._pickups:
 		it.vx = 0.0
 		it.position.x = float(it.weapon - 1) * 2.5
-		if it.weapon == Weapons.HOMING:
-			homing_item = it
-	main.player.position.x = homing_item.position.x
+		if it.weapon == Weapons.LASER:
+			laser_item = it
+	main.player.position.x = laser_item.position.x
 	for i in 20:
 		main._update_pickups(0.05)
-	_check(main.weapon == Weapons.HOMING and main._pickups.is_empty(), "taking one choice removes the others")
+	_check(main.weapon == Weapons.LASER and main._pickups.is_empty(), "taking one choice removes the others")
 	main._begin_stage(1)
 	_check(main.weapon == Weapons.SPREAD and main.weapon_level == 1, "the next stage starts with SPREAD Lv1 again")
 

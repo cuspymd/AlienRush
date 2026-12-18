@@ -42,15 +42,15 @@ extends Resource
 @export_range(0.1, 1.5, 0.05) var laser_spacing := 0.4
 
 @export_group("Weapon (carrot)")
-## 초록 HOMING 계열. 한 번에 1/1/2/2/3발 (weapons.gd)
-@export_range(0.5, 15.0, 0.25) var homing_fire_rate := 4.0
+## 보조 무기 당근 미사일. 레벨별 발사 수와 간격은 weapons.gd, 여기 값은 간격 배율
+@export_range(0.25, 3.0, 0.05) var homing_interval_mult := 1.0
 @export_range(4.0, 60.0, 1.0) var homing_speed := 16.0
 @export_range(0.05, 1.5, 0.05) var homing_radius := 0.3
-@export_range(0.5, 10.0, 0.5) var homing_damage := 1.0
+@export_range(0.5, 10.0, 0.5) var homing_damage := 2.0
 ## 초당 회전 각도(라디안)
 @export_range(0.5, 20.0, 0.5) var homing_turn := 5.0
 ## 유도탄이 노릴 수 있는 좌우 폭 (플레이어 위치 기준 ±m). 이 밖의 적은 쫓지 않는다
-@export_range(0.5, 10.0, 0.25) var homing_lock_width := 2.5
+@export_range(0.5, 10.0, 0.25) var homing_lock_width := 3.5
 
 @export_group("Knife aura")
 ## 보조 무기 칼질 오라. 레벨별 반경, 피해, 간격은 weapons.gd. 여기 값은 전체 배율
@@ -68,6 +68,14 @@ extends Resource
 @export_range(0.25, 6.0, 0.05) var final_speed_mult := 3.0
 ## 새로 스폰되는 음식 몬스터의 HP 배율
 @export_range(0.25, 5.0, 0.25) var enemy_hp_mult := 1.0
+
+## 피자가 맞을 때 떨어지는 부스러기. 플레이어가 맞으면 오르는 칼로리. 1이 쌓일 때마다 게이지가 한 칸 찬다
+@export_range(0.0, 3.0, 0.05) var crumb_damage := 0.25
+## 떨어지는 속도와 좌우로 퍼지는 최대 속도 (m/s)
+@export_range(1.0, 15.0, 0.5) var crumb_speed := 5.0
+@export_range(0.0, 5.0, 0.1) var crumb_spread := 2.5
+## 한 번 맞은 뒤 다른 부스러기에 또 맞지 않는 시간(초). 한 무더기에 한꺼번에 당하지 않게 한다
+@export_range(0.0, 3.0, 0.1) var crumb_grace := 0.8
 
 @export_group("Stages")
 ## 웨이브 구성, 적 조합, 속도는 stage_table.gd에 스테이지별로 있다. 여기 값은 전체에 곱하는 배율.
@@ -90,11 +98,13 @@ extends Resource
 @export_range(0.0, 10.0, 0.5) var stage_clear_time := 3.0
 
 @export_group("Salad box (2.4)")
-## 스테이지별 상자 수(stage_table.gd)에 더하는 값. 스폰된 적 수 기준으로 고르게 배치한다. 재시작 시 적용.
+## 스테이지별 상자 수(stage_table.gd)에 더하는 값. 웨이브마다 나눠 웨이브 중반에 나온다. 재시작 시 적용.
 @export_range(-6, 6, 1) var crate_count_add := 0
 ## 포크 발사기(초당 6발) 기준 약 1.3초 집중 사격
 @export_range(1, 60, 1) var crate_hits := 8
 @export_range(0.2, 5.0, 0.1) var crate_speed := 1.2
+## 웨이브의 적을 다 처치한 뒤 남은 상자가 내려오는 속도 (m/s)
+@export_range(0.2, 15.0, 0.1) var crate_clear_speed := 5.0
 
 @export_group("Items")
 ## 아이템이 떨어지는 속도 (m/s)
@@ -102,7 +112,7 @@ extends Resource
 ## 좌우로 흔들리며 떨어지는 속도 (m/s). 벽에 닿으면 튕긴다
 @export_range(0.0, 5.0, 0.1) var item_drift := 0.8
 @export_range(0.2, 2.0, 0.05) var item_pickup_radius := 0.75
-## 상자에서 흩어지는 무기 아이템 3개가 벌어지는 최대 각도 (도). 하나를 먹으면 나머지는 사라진다
+## 상자에서 흩어지는 선택 아이템 2개가 벌어지는 최대 각도 (도). 하나를 먹으면 나머지는 사라진다
 @export_range(5.0, 60.0, 1.0) var weapon_choice_spread := 40.0
 ## RUSH(최고 레벨에서 P 칸을 다 채우면 발동)의 지속 시간(초)과 연사 배율
 @export_range(1.0, 20.0, 0.5) var rush_time := 8.0
@@ -112,3 +122,9 @@ extends Resource
 ## 스테이지마다 떨어지는 물병 수 (다음 스테이지부터 적용)
 @export_range(0, 6, 1) var water_per_stage := 1
 @export_range(0, 20, 1) var water_heal := 5
+## 폭탄: 스테이지 시작 때 가진 수, 최대로 가질 수 있는 수, 스테이지마다 떨어지는 수(다음 스테이지부터 적용)
+@export_range(0, 9, 1) var bomb_start := 1
+@export_range(1, 9, 1) var bomb_max := 3
+@export_range(0, 6, 1) var bomb_per_stage := 2
+## 폭탄이 필드의 모든 적에게 주는 피해
+@export_range(1.0, 100.0, 1.0) var bomb_damage := 10.0

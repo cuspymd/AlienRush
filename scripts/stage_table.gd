@@ -33,7 +33,7 @@ const STAGES := [
 		"speed": 1.0, "crates": 7, "hotdog_every": 4.0, "hotdog_group": 1, "boss": false,
 	},
 	{
-		"title": "Pizza Night", "note": "Pizza walls hide snacks behind them.",
+		"title": "Pizza Night", "note": "Shot pizzas drop crumbs. Dodge them!",
 		"waves": [70, 90, 110, 140, 170], "interval": 0.62,
 		"patterns": {"cluster": 2, "wall": 2}, "mix": {"jelly": 1.0},
 		"speed": 1.03, "crates": 7, "hotdog_every": 3.8, "hotdog_group": 1, "boss": false,

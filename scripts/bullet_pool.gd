@@ -5,7 +5,7 @@ extends Node3D
 ## 탄환 뒤에는 끝이 가늘어지는 궤적을 두 번째 MultiMesh로 그린다. 탄환이 노드가 아니라서
 ## Trail3D 같은 노드 기반 궤적 대신, 날아간 거리만큼 늘어나는 원뿔 하나로 표현한다.
 
-## 탄 종류 = 무기 계열 (Weapons.KIND와 같은 순서)
+## 탄 종류 (확산탄, 레이저, 보조 무기 유도탄)
 enum { FORK, LASER, CARROT }
 
 const CAPACITY := 2000

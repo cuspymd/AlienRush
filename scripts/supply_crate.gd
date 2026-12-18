@@ -1,10 +1,10 @@
 class_name SupplyCrate
 extends Node3D
-## 보급 상자 (기획서 2.4). 정해진 횟수만큼 맞히면 열린다.
+## 보급 상자 = 샐러드 박스 (기획서 2.4). 정해진 횟수만큼 맞히면 열린다.
 ## 동시에 몇 개만 존재하므로 적과 달리 노드로 만든다. 이동은 main.gd가 담당한다.
 
 const FLASH_TIME := 0.06
-const BASE_COLOR := Color(0.9, 0.58, 0.18)
+const BASE_COLOR := Color(0.3, 0.75, 0.3)
 
 var id := 0
 var hits_left := 12
@@ -26,7 +26,7 @@ func _ready() -> void:
 	_mat = StandardMaterial3D.new()
 	_mat.albedo_color = BASE_COLOR
 	_mat.emission_enabled = true
-	_mat.emission = Color(0.35, 0.2, 0.0)
+	_mat.emission = Color(0.05, 0.25, 0.05)
 	var box := BoxMesh.new()
 	box.size = Vector3(half_width * 2.0, 0.9, half_depth * 2.0)
 	box.material = _mat
@@ -62,4 +62,4 @@ func _process(delta: float) -> void:
 
 
 func _update_label() -> void:
-	_label.text = "SUPPLY %d" % maxi(hits_left, 0)
+	_label.text = "SALAD %d" % maxi(hits_left, 0)

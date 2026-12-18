@@ -3,12 +3,12 @@ extends Node3D
 ##
 ## 개발용 명령줄 인자 (-- 뒤에 붙인다):
 ##   --autopilot          플레이어 자동 좌우 이동
-##   --stress=N           시작 시 젤리 외계인 N마리 추가 스폰 (성능 측정)
+##   --stress=N           시작 시 젤리 N개 추가 스폰 (성능 측정)
 ##   --god                방어선 HP 감소 없음
 ##   --log-stats          1초마다 FPS와 개체 수 출력
 ##   --quit-after=SEC     SEC초 후 종료
 ##   --screenshot=PATH    종료 직전 화면을 PNG로 저장 (--quit-after와 함께)
-##   --crate-now          시작하자마자 중앙에 보급 상자 하나 스폰
+##   --crate-now          시작하자마자 중앙에 샐러드 박스 하나 스폰
 ##   --hold-choice        autopilot이어도 보상을 자동 선택하지 않음 (선택 화면 캡처용)
 ##   --debug-panel        디버그 튜닝 패널을 연 상태로 시작
 ##   --debug-group=NAME   튜닝 패널을 열고 NAME 그룹을 펼친 상태로 시작
@@ -169,7 +169,7 @@ func _start_game() -> void:
 	_spawn_burst(_stress)
 
 
-## 웨이브와 별개로 젤리 외계인 n마리를 필드 위쪽에 흩뿌린다 (성능 측정, 디버그용)
+## 웨이브와 별개로 젤리 n마리를 필드 위쪽에 흩뿌린다 (성능 측정, 디버그용)
 func _spawn_burst(n: int) -> void:
 	var half := tuning.field_width * 0.5 - 0.4
 	for i in n:
@@ -219,9 +219,9 @@ func _update_spawning(delta: float) -> void:
 func _pick_type() -> int:
 	var r := _rng.randf()
 	if r < tuning.tracking_ratio:
-		return EnemyTypes.SPEED
-	if r < tuning.tracking_ratio + tuning.shield_ratio:
-		return EnemyTypes.SHIELD
+		return EnemyTypes.DONUT
+	if r < tuning.tracking_ratio + tuning.pizza_ratio:
+		return EnemyTypes.PIZZA
 	return EnemyTypes.JELLY
 
 
@@ -320,7 +320,7 @@ func _build_choice_ui() -> void:
 	center.add_child(box)
 
 	var title := Label.new()
-	title.text = "SUPPLY!"
+	title.text = "SALAD BOX!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 64)
 	title.add_theme_constant_override("outline_size", 10)
@@ -366,7 +366,7 @@ func _hide_choice() -> void:
 func _reward_text(reward: int) -> String:
 	match reward:
 		Reward.HEAL:
-			return "HP +%d   (%d / %d)" % [tuning.crate_heal, hp, tuning.base_hp]
+			return "Workout: Kcal -%d   (%d / %d)" % [tuning.crate_heal, tuning.base_hp - hp, tuning.base_hp]
 		Reward.FIRE_RATE:
 			return "Fire rate +%d%%" % roundi((tuning.upgrade_fire_rate_mult - 1.0) * 100.0)
 		Reward.MULTI_SHOT:
@@ -583,21 +583,22 @@ func _update_shake(delta: float) -> void:
 
 func _update_hud() -> void:
 	var values := [
-		hp, tuning.base_hp,
+		# 칼로리 게이지는 먹은 양(base_hp - hp)이 차오르는 형태로 보여 준다
+		tuning.base_hp - hp, tuning.base_hp,
 		wave_index + 1, tuning.wave_sizes.size(), kills,
 		_fire_rate_mult, 1 + _extra_shots, tuning.bullet_pierce + _extra_pierce,
 		enemies.count, bullets.count, Engine.get_frames_per_second(),
 	]
 	if _debug_panel != null and _debug_panel.visible:
 		# 패널이 화면 오른쪽을 덮으므로 남은 왼쪽 폭에 맞게 줄을 나눈다
-		stats_label.text = "HP %d/%d\nWave %d/%d  Kills %d\nFire x%.2f\nShots %d  Pierce %d\nEnemies %d\nBullets %d  FPS %d" % values
+		stats_label.text = "Kcal %d/%d\nWave %d/%d  Kills %d\nFire x%.2f\nShots %d  Pierce %d\nEnemies %d\nBullets %d  FPS %d" % values
 	else:
-		stats_label.text = "HP %d / %d\nWave %d / %d   Kills %d\nFire x%.2f  Shots %d  Pierce %d\nEnemies %d  Bullets %d  FPS %d" % values
+		stats_label.text = "Kcal %d / %d\nWave %d / %d   Kills %d\nFire x%.2f  Shots %d  Pierce %d\nEnemies %d  Bullets %d  FPS %d" % values
 	match state:
 		State.GAME_OVER:
-			center_label.text = "GAME OVER\n\nR / Click to restart"
+			center_label.text = "TOO FULL!\n\nR / Click to restart"
 		State.VICTORY:
-			center_label.text = "STAGE CLEAR\n\nR / Click to restart"
+			center_label.text = "GOAL WEIGHT!\n\nR / Click to restart"
 		State.WAVE_BREAK:
 			center_label.text = "WAVE %d" % (wave_index + 2)
 		State.CHOOSING:
@@ -606,7 +607,7 @@ func _update_hud() -> void:
 			if _debug_paused:
 				center_label.text = "PAUSED"
 			else:
-				center_label.text = "JAMMED!" if _stun_timer > 0.0 else ""
+				center_label.text = "NOM NOM!" if _stun_timer > 0.0 else ""
 
 
 # --- 입력과 개발 도구 --------------------------------------------------------

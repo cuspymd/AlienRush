@@ -1,6 +1,6 @@
-# Alien Rush
+# Diet Rush (다이어트 러시)
 
-캐주얼 3D 쿼터뷰 슈팅 디펜스 프로토타입. 기획서: [docs/alien-rush-plan.md](docs/alien-rush-plan.md)
+다이어트 중인 주인공에게 몰려오는 음식 몬스터를 막는 캐주얼 3D 쿼터뷰 슈팅 디펜스 프로토타입. 기획서: [docs/diet-rush-plan.md](docs/diet-rush-plan.md)
 
 - 엔진: Godot 4.8 표준판 (Forward+, GDScript만 사용하므로 .NET판 불필요)
 - 화면: 세로 9:16 (기준 720×1280, PC 창 540×960)
@@ -19,11 +19,11 @@ Godot 에디터에서 이 폴더의 `project.godot`를 열고 F5를 누르거나
 |---|---|
 | A / D, ← / → | 좌우 이동 |
 | 마우스 왼쪽 버튼(터치) 누른 채 이동 | 포인터 위치로 이동 |
-| 1 / 2 / 3, 버튼 클릭 | 보급 상자 보상 선택 |
+| 1 / 2 / 3, 버튼 클릭 | 샐러드 박스 보상 선택 |
 | R, Space, 클릭 | 게임 오버 또는 클리어 후 재시작 |
 | F1, ` , 오른쪽 위 TUNE 버튼 | 디버그 튜닝 패널 열기/닫기 |
 
-사격은 자동이다. 주황색 보급 상자를 12발 맞히면 열리고, HP 회복과 무작위 임시 강화 2개 중 하나를 고른다.
+사격은 자동이다. 음식(보라 젤리, 분홍 도넛, 주황 피자)이 방어선을 넘으면 먹은 것으로 보고 칼로리 게이지(HUD의 `Kcal`)가 차오르며, 가득 차면 게임 오버다. 초록색 샐러드 박스(보급 상자)를 12발 맞히면 열리고, 운동(칼로리 감소)과 무작위 임시 강화 2개 중 하나를 고른다.
 
 ## 디버그 튜닝 패널
 
@@ -37,13 +37,13 @@ Godot 에디터에서 이 폴더의 `project.godot`를 열고 F5를 누르거나
 
 | 버튼 | 동작 |
 |---|---|
-| Save / Load | 현재 값을 `user://tuning.tres`에 저장하고 불러온다 (Windows: `%APPDATA%\Godot\app_userdata\Alien Rush\`) |
+| Save / Load | 현재 값을 `user://tuning.tres`에 저장하고 불러온다 (Windows: `%APPDATA%\Godot\app_userdata\Diet Rush\`) |
 | Defaults | `game_tuning.gd`의 기본값으로 되돌린다 |
 | Copy changes | 기본값과 다른 값만 `이름 = 값` 형식으로 클립보드에 복사한다. 확정할 값은 `game_tuning.gd` 기본값에 옮긴다 |
 | Pause | 게임 진행을 멈춘다 |
 | Restart | 스테이지를 처음부터 다시 시작한다 |
-| Crate | 플레이어 앞에 보급 상자를 하나 만든다 |
-| +100 enemies | 젤리 외계인 100마리를 추가한다 |
+| Crate | 플레이어 앞에 샐러드 박스를 하나 만든다 |
+| +100 enemies | 젤리 100개를 추가한다 |
 | God | 방어선 HP 감소를 끈다 |
 
 ## 테스트
@@ -59,11 +59,11 @@ Godot 에디터에서 이 폴더의 `project.godot`를 열고 F5를 누르거나
 | `scenes/main.tscn` | 카메라, 조명, 필드, 플레이어, HUD |
 | `scripts/main.gd` | 게임 루프: 웨이브 스폰, 자동 사격, 충돌, 방어선 HP, 승패 |
 | `scripts/game_tuning.gd` | 튜닝값 모음 (기획서 2.1~2.4 시작값) |
-| `scripts/enemy_types.gd` | 외계인 종류별 데이터 표 |
-| `scripts/enemy_swarm.gd` | 외계인 저장 및 렌더링 (배열 + MultiMesh, 노드 없음) |
+| `scripts/enemy_types.gd` | 음식 몬스터 종류별 데이터 표 (젤리, 도넛, 피자) |
+| `scripts/enemy_swarm.gd` | 음식 몬스터 저장 및 렌더링 (배열 + MultiMesh, 노드 없음) |
 | `scripts/bullet_pool.gd` | 탄환 저장 및 렌더링 (배열 + MultiMesh) |
 | `scripts/player.gd` | 플레이어 좌우 이동 |
-| `scripts/supply_crate.gd` | 보급 상자 (노드 기반, 동시에 몇 개만 존재) |
+| `scripts/supply_crate.gd` | 보급 상자 = 샐러드 박스 (노드 기반, 동시에 몇 개만 존재) |
 | `scripts/debug_panel.gd` | 디버그 튜닝 패널 (GameTuning에서 UI 자동 생성) |
 | `tests/debug_panel_test.gd` | 튜닝 패널 자동 테스트 |
 
@@ -78,11 +78,11 @@ Godot 에디터에서 이 폴더의 `project.godot`를 열고 F5를 누르거나
 | 인자 | 설명 |
 |---|---|
 | `--autopilot` | 플레이어 자동 이동 (상자가 있으면 상자를 노림), 보상 자동 선택 |
-| `--crate-now` | 시작하자마자 중앙에 보급 상자 하나 스폰 |
+| `--crate-now` | 시작하자마자 중앙에 샐러드 박스 하나 스폰 |
 | `--debug-panel` | 튜닝 패널을 연 상태로 시작 |
 | `--debug-group=NAME` | 튜닝 패널을 열고 NAME 그룹을 펼친 상태로 시작 (예: `"--debug-group=Weapon (pistol)"`) |
 | `--hold-choice` | `--autopilot`이어도 보상을 자동 선택하지 않음 (선택 화면 캡처용) |
-| `--stress=N` | 시작 시 젤리 외계인 N마리 추가 |
+| `--stress=N` | 시작 시 젤리 N개 추가 |
 | `--god` | 방어선 HP 감소 없음 |
 | `--log-stats` | 1초마다 FPS와 개체 수 출력 |
 | `--quit-after=SEC` | SEC초 후 종료 |

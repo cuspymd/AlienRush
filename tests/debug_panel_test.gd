@@ -35,16 +35,16 @@ func _run() -> void:
 
 	print("[groups]")
 	panel.visible = true
-	_check(panel._groups.has("Player") and panel._groups.has("Weapon (pistol)"), "groups are created from @export_group")
+	_check(panel._groups.has("Player") and panel._groups.has("Weapon (fork)"), "groups are created from @export_group")
 	_check(not panel._groups.has("Resource"), "built-in Resource group is skipped")
-	_check(not panel.is_group_open("Weapon (pistol)"), "groups start collapsed")
+	_check(not panel.is_group_open("Weapon (fork)"), "groups start collapsed")
 	await process_frame
 	await process_frame
 	var collapsed_h := panel.size.y
-	(panel._groups["Weapon (pistol)"].button as Button).pressed.emit()
+	(panel._groups["Weapon (fork)"].button as Button).pressed.emit()
 	await process_frame
 	await process_frame
-	_check(panel.is_group_open("Weapon (pistol)"), "clicking a header expands it")
+	_check(panel.is_group_open("Weapon (fork)"), "clicking a header expands it")
 	_check(collapsed_h < 720.0, "collapsed panel is shorter than the screen (%.0f px)" % collapsed_h)
 	_check(panel.size.y > collapsed_h + 100.0, "panel grows when a group opens (%.0f -> %.0f px)" % [collapsed_h, panel.size.y])
 	for g: String in panel._groups:
@@ -53,12 +53,12 @@ func _run() -> void:
 	await process_frame
 	_check(panel.size.y <= 1280.0 + 0.5, "fully expanded panel fits the screen (%.0f px)" % panel.size.y)
 	for g: String in panel._groups:
-		panel.set_group_open(g, g == "Weapon (pistol)")
+		panel.set_group_open(g, g == "Weapon (fork)")
 	await process_frame
 	_check(rows.fire_rate.slider.is_visible_in_tree(), "rows of an open group are visible")
 	_check(not rows.move_speed.slider.is_visible_in_tree(), "rows of a closed group are hidden")
-	(panel._groups["Weapon (pistol)"].button as Button).pressed.emit()
-	_check(not panel.is_group_open("Weapon (pistol)"), "clicking again collapses it")
+	(panel._groups["Weapon (fork)"].button as Button).pressed.emit()
+	_check(not panel.is_group_open("Weapon (fork)"), "clicking again collapses it")
 	panel.visible = false
 
 	print("[hud layout]")
@@ -82,7 +82,7 @@ func _run() -> void:
 	rows.base_hp.spin.value = 33.0
 	_check(tuning.base_hp == 33 and typeof(tuning.base_hp) == TYPE_INT, "int value stays int")
 	_check(panel._is_changed("fire_rate") and not panel._is_changed("move_speed"), "changed values are detected")
-	_check((panel._groups["Weapon (pistol)"].button as Button).text.contains("(1 changed)"), "collapsed group header shows changed count")
+	_check((panel._groups["Weapon (fork)"].button as Button).text.contains("(1 changed)"), "collapsed group header shows changed count")
 	_check(not (panel._groups["Player"].button as Button).text.contains("changed") \
 			or (panel._groups["Player"].button as Button).text.contains("(1 changed)"), "other group headers are unaffected")
 

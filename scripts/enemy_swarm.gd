@@ -1,6 +1,6 @@
 class_name EnemySwarm
 extends Node3D
-## 데이터 지향 외계인 저장소. 적마다 노드를 만들지 않고 배열로 관리하며,
+## 데이터 지향 음식 몬스터 저장소. 적마다 노드를 만들지 않고 배열로 관리하며,
 ## 종류별 MultiMesh 하나로 한 번에 그린다. 삭제는 마지막 원소와 교체(swap-remove).
 
 const CAPACITY := 4000
@@ -74,14 +74,15 @@ func _make_mesh(t: int) -> Mesh:
 			sphere.radial_segments = 12
 			sphere.rings = 6
 			mesh = sphere
-		EnemyTypes.SPEED:
-			var capsule := CapsuleMesh.new()
-			capsule.radius = 0.25
-			capsule.height = 0.8
-			capsule.radial_segments = 8
-			capsule.rings = 4
-			mesh = capsule
+		EnemyTypes.DONUT:
+			var torus := TorusMesh.new()
+			torus.inner_radius = 0.14
+			torus.outer_radius = 0.38
+			torus.rings = 12
+			torus.ring_segments = 6
+			mesh = torus
 		_:
+			# 피자: 세워 든 피자 상자. 넓은 판으로 뒤따르는 음식을 막는다
 			var box := BoxMesh.new()
 			box.size = Vector3(1.1, 0.9, 0.45)
 			mesh = box

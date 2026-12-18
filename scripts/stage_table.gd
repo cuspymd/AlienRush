@@ -12,15 +12,15 @@ extends RefCounted
 ##                 (GameTuning.spawn_interval_mult가 곱해진다)
 ##   patterns      출현 패턴 이름 -> 가중치 (main.gd의 _spawn_pattern 참고)
 ##                   cluster     mix 비율로 뽑은 2~6마리 무리
-##                   flood       필드 폭 전체에 늘어선 젤리 한 줄
+##                   scatter     필드 절반 남짓한 폭에 듬성듬성 흩어진 젤리 떼
 ##                   wall        나란히 선 피자 벽과 그 뒤에 숨은 젤리
 ##                   column      한 레인에 앞뒤로 늘어선 줄 (mix 비율)
 ##                   donut_pack  도넛(추적형) 무리
-##                   fries_line  지그재그하는 감자튀김 한 줄
+##                   fries_line  흩어져 지그재그하는 감자튀김 3~4개
 ##                   popcorn     처치하면 팝콘 알 4개로 갈라지는 팝콘 통
 ##   mix           cluster, column에서 뽑는 적 종류 -> 가중치
 ##   speed         전진 속도 배율 (GameTuning.enemy_speed_mult가 곱해진다)
-##   crates        샐러드 박스 수 (GameTuning.crate_count_add가 더해진다)
+##   crates        샐러드 박스 수. 무기 아이템과 칼 아이템을 번갈아 떨어뜨린다 (GameTuning.crate_count_add가 더해진다)
 ##   hotdog_every  웨이브 스폰 중 핫도그(돌격형) 무리가 나오는 간격(초) (GameTuning.hotdog_every_mult)
 ##   hotdog_group  한 무리의 핫도그 수. 한 마리씩 시차를 두고 다른 레인에 나온다.
 ##   boss          보스 자리 (아직 보스가 없어 표시만 한다)
@@ -28,71 +28,71 @@ extends RefCounted
 const STAGES := [
 	{
 		"title": "Snack Attack", "note": "Jelly crowds, and hot dogs charging in!",
-		"waves": [60, 80, 100, 120, 150], "interval": 0.5,
-		"patterns": {"cluster": 3, "flood": 1}, "mix": {"jelly": 1.0},
-		"speed": 1.0, "crates": 4, "hotdog_every": 4.0, "hotdog_group": 1, "boss": false,
+		"waves": [60, 80, 100, 120, 150], "interval": 0.62,
+		"patterns": {"cluster": 3, "scatter": 1}, "mix": {"jelly": 1.0},
+		"speed": 1.0, "crates": 7, "hotdog_every": 4.0, "hotdog_group": 1, "boss": false,
 	},
 	{
 		"title": "Pizza Night", "note": "Pizza walls hide snacks behind them.",
-		"waves": [70, 90, 110, 140, 170], "interval": 0.5,
+		"waves": [70, 90, 110, 140, 170], "interval": 0.62,
 		"patterns": {"cluster": 2, "wall": 2}, "mix": {"jelly": 1.0},
-		"speed": 1.03, "crates": 4, "hotdog_every": 3.8, "hotdog_group": 1, "boss": false,
+		"speed": 1.03, "crates": 7, "hotdog_every": 3.8, "hotdog_group": 1, "boss": false,
 	},
 	{
 		"title": "Donut Rush", "note": "Donut packs chase you. Dodge or take a bite!",
-		"waves": [80, 100, 130, 160, 190], "interval": 0.48,
-		"patterns": {"cluster": 2, "donut_pack": 2, "flood": 1}, "mix": {"jelly": 0.8, "donut": 0.2},
-		"speed": 1.05, "crates": 5, "hotdog_every": 3.5, "hotdog_group": 1, "boss": false,
+		"waves": [80, 100, 130, 160, 190], "interval": 0.64,
+		"patterns": {"cluster": 2, "donut_pack": 2, "scatter": 1}, "mix": {"jelly": 0.8, "donut": 0.2},
+		"speed": 1.05, "crates": 8, "hotdog_every": 3.5, "hotdog_group": 1, "boss": false,
 	},
 	{
 		"title": "Fry Lane", "note": "Fries weave side to side. Lines march in single file.",
-		"waves": [90, 120, 150, 180, 210], "interval": 0.46,
+		"waves": [90, 120, 150, 180, 210], "interval": 0.64,
 		"patterns": {"fries_line": 3, "column": 2, "cluster": 1}, "mix": {"jelly": 1.0},
-		"speed": 1.07, "crates": 5, "hotdog_every": 3.2, "hotdog_group": 2, "boss": false,
+		"speed": 1.07, "crates": 8, "hotdog_every": 3.2, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Buffet", "note": "A taste of everything so far.",
-		"waves": [100, 130, 160, 200, 240], "interval": 0.44,
-		"patterns": {"cluster": 2, "wall": 1, "donut_pack": 1, "fries_line": 1, "flood": 1},
+		"waves": [100, 130, 160, 200, 240], "interval": 0.66,
+		"patterns": {"cluster": 2, "wall": 1, "donut_pack": 1, "fries_line": 1, "scatter": 1},
 		"mix": {"jelly": 0.7, "donut": 0.15, "pizza": 0.15},
-		"speed": 1.1, "crates": 5, "hotdog_every": 3.0, "hotdog_group": 2, "boss": true,
+		"speed": 1.1, "crates": 8, "hotdog_every": 3.2, "hotdog_group": 2, "boss": true,
 	},
 	{
 		"title": "Popcorn Party", "note": "Popcorn buckets burst into kernels.",
-		"waves": [110, 140, 180, 220, 260], "interval": 0.44,
-		"patterns": {"popcorn": 3, "flood": 2, "cluster": 1}, "mix": {"jelly": 1.0},
-		"speed": 1.12, "crates": 5, "hotdog_every": 3.0, "hotdog_group": 2, "boss": false,
+		"waves": [80, 105, 135, 165, 195], "interval": 0.72,
+		"patterns": {"popcorn": 3, "scatter": 2, "cluster": 1}, "mix": {"jelly": 1.0},
+		"speed": 1.12, "crates": 8, "hotdog_every": 3.2, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Midnight Cravings", "note": "Hot dog stampede! Stay on your toes.",
-		"waves": [120, 150, 190, 230, 270, 300], "interval": 0.5,
+		"waves": [90, 110, 140, 170, 200, 225], "interval": 0.75,
 		"patterns": {"column": 2, "cluster": 2}, "mix": {"jelly": 0.85, "donut": 0.15},
-		"speed": 1.15, "crates": 6, "hotdog_every": 1.6, "hotdog_group": 3, "boss": false,
+		"speed": 1.15, "crates": 9, "hotdog_every": 2.8, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Fast Food Lane", "note": "Fries behind pizza walls.",
-		"waves": [130, 160, 200, 240, 280, 320], "interval": 0.42,
+		"waves": [100, 120, 150, 180, 210, 240], "interval": 0.72,
 		"patterns": {"fries_line": 2, "wall": 2, "cluster": 1}, "mix": {"jelly": 0.8, "donut": 0.2},
-		"speed": 1.18, "crates": 6, "hotdog_every": 2.5, "hotdog_group": 2, "boss": false,
+		"speed": 1.18, "crates": 9, "hotdog_every": 3.0, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Dessert Storm", "note": "Donuts and popcorn, everywhere.",
-		"waves": [140, 170, 210, 260, 300, 340], "interval": 0.4,
-		"patterns": {"donut_pack": 2, "popcorn": 2, "wall": 1, "flood": 1}, "mix": {"jelly": 1.0},
-		"speed": 1.2, "crates": 6, "hotdog_every": 2.5, "hotdog_group": 2, "boss": false,
+		"waves": [105, 130, 160, 195, 225, 255], "interval": 0.72,
+		"patterns": {"donut_pack": 2, "popcorn": 2, "wall": 1, "scatter": 1}, "mix": {"jelly": 1.0},
+		"speed": 1.2, "crates": 9, "hotdog_every": 3.0, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Final Feast", "note": "The last stand before your goal weight.",
-		"waves": [150, 190, 230, 280, 330, 380], "interval": 0.38,
-		"patterns": {"cluster": 1, "flood": 1, "wall": 1, "column": 1, "donut_pack": 1, "fries_line": 1, "popcorn": 1},
+		"waves": [110, 140, 170, 210, 250, 285], "interval": 0.70,
+		"patterns": {"cluster": 1, "scatter": 1, "wall": 1, "column": 1, "donut_pack": 1, "fries_line": 1, "popcorn": 1},
 		"mix": {"jelly": 0.7, "donut": 0.15, "pizza": 0.15},
-		"speed": 1.25, "crates": 6, "hotdog_every": 2.0, "hotdog_group": 3, "boss": true,
+		"speed": 1.25, "crates": 9, "hotdog_every": 2.6, "hotdog_group": 2, "boss": true,
 	},
 ]
 
 const COUNT := 10
 ## main.gd가 아는 패턴 이름 (테스트에서 표 검증용)
-const PATTERNS := ["cluster", "flood", "wall", "column", "donut_pack", "fries_line", "popcorn"]
+const PATTERNS := ["cluster", "scatter", "wall", "column", "donut_pack", "fries_line", "popcorn"]
 
 
 static func get_stage(index: int) -> Dictionary:

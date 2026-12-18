@@ -1,7 +1,7 @@
 class_name EnemyTypes
 extends RefCounted
 ## 음식 몬스터 종류별 데이터 표. 인덱스가 곧 종류 ID다.
-## 이동 속도는 기준값이며 실제로는 GameTuning.enemy_speed_mult(기본 2.5)와 스테이지 배율이 곱해진다.
+## 이동 속도는 기준값이며 실제로는 GameTuning.enemy_speed_mult(기본 2.0)와 스테이지 배율이 곱해진다.
 
 enum { JELLY, DONUT, PIZZA, HOTDOG, FRIES, POPCORN, KERNEL }
 
@@ -10,15 +10,15 @@ const NAMES := ["jelly", "donut", "pizza", "hotdog", "fries", "popcorn", "kernel
 ## 이름으로 종류 ID 찾기 (스테이지 표에서 사용)
 const BY_NAME := {"jelly": JELLY, "donut": DONUT, "pizza": PIZZA, "hotdog": HOTDOG,
 		"fries": FRIES, "popcorn": POPCORN, "kernel": KERNEL}
-const HP := [1.0, 1.0, 8.0, 2.0, 2.0, 5.0, 1.0]
-## 기준 전진 속도 (m/s). 기본 배율 2.5를 곱하면 젤리는 30m를 약 6초에, 핫도그는 약 2.4초에 주파한다.
-const MOVE_SPEED := [2.0, 3.2, 1.4, 5.0, 2.2, 1.6, 3.0]
+const HP := [1.0, 1.0, 5.0, 2.0, 2.0, 5.0, 1.0]
+## 기준 전진 속도 (m/s). 기본 배율 2.0을 곱하면 젤리는 30m를 약 7.5초에, 핫도그는 약 3초에 주파한다.
+const MOVE_SPEED := [2.0, 3.2, 1.4, 5.0, 2.2, 1.6, 2.4]
 const RADIUS := [0.35, 0.3, 0.55, 0.32, 0.3, 0.5, 0.2]
 const MAX_RADIUS := 0.55
 ## 메시 중심의 높이
 const HEIGHT := [0.28, 0.12, 0.45, 0.22, 0.4, 0.4, 0.16]
 ## 방어선 통과 피해 (기획서 2.2)
-const LINE_DAMAGE := [1, 1, 3, 2, 1, 3, 1]
+const LINE_DAMAGE := [1, 1, 2, 2, 1, 2, 1]
 ## 처치 시 떠오르는 칼로리 숫자 (연출용, 게임 규칙에는 영향 없음)
 const KCAL := [80, 250, 800, 300, 320, 400, 30]
 ## 플레이어 X좌표 추적 여부 (기획서 2.3)

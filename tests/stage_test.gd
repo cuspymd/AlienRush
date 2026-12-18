@@ -40,12 +40,16 @@ func _run() -> void:
 		var total := 0
 		for w: int in st.waves:
 			total += w
-		if total <= prev_total or float(st.speed) < prev_speed:
+		if float(st.speed) < prev_speed:
 			ok_growth = false
 		prev_total = total
 		prev_speed = st.speed
 		print("       stage %d: %d enemies, %d waves, speed x%.2f" % [i + 1, total, (st.waves as Array).size(), st.speed])
-	_check(ok_growth, "enemy count grows and speed never drops stage by stage")
+	_check(ok_growth, "speed never drops stage by stage")
+	var first_total := 0
+	for w: int in StageTable.get_stage(0).waves:
+		first_total += w
+	_check(prev_total > first_total, "stage 10 has more enemies than stage 1")
 	_check((StageTable.get_stage(0).mix as Dictionary).keys() == ["jelly"], "stage 1 mixes jelly only")
 	var names_ok := true
 	var all_differ := true
@@ -89,7 +93,7 @@ func _run() -> void:
 	await process_frame
 	_check(main.stage_index == 1 and main.wave_index == -1, "stage 2 starts after the clear banner")
 	_check(main.hp == tuning.base_hp, "kcal gauge resets per stage")
-	_check(main.weapon == Weapons.LASER and main.weapon_level == 3, "weapon carries over to the next stage")
+	_check(main.weapon == Weapons.SPREAD and main.weapon_level == 1 and main.knife_level == 0, "weapons reset at every stage start")
 
 	print("[game over -> retry]")
 	main._break_timer = 0.0
@@ -100,7 +104,7 @@ func _run() -> void:
 	_check(main.state == main.State.GAME_OVER, "full gauge -> GAME_OVER")
 	main._restart_after_end()
 	_check(main.stage_index == 1 and main.hp == tuning.base_hp, "retry restarts the same stage")
-	_check(main.weapon == Weapons.LASER and main.weapon_level == 3, "retry restores the weapon held at stage start")
+	_check(main.weapon == Weapons.SPREAD and main.weapon_level == 1, "retry starts from SPREAD Lv1")
 
 	print("[victory]")
 	main._begin_stage(StageTable.COUNT - 1)
@@ -120,17 +124,17 @@ func _run() -> void:
 
 	print("[stage parameters]")
 	main._begin_stage(9)
-	_check(is_equal_approx(tuning.enemy_speed_mult, 2.5), "default enemy speed is x2.5")
-	_check(is_equal_approx(main._speed_mult(), 2.5 * 1.25), "stage 10 speed multiplier stacks on the default")
+	_check(is_equal_approx(tuning.enemy_speed_mult, 2.0), "default enemy speed is x2.0")
+	_check(is_equal_approx(main._speed_mult(), 2.0 * 1.25), "stage 10 speed multiplier stacks on the default")
 	tuning.enemy_speed_mult = 2.0
 	_check(is_equal_approx(main._speed_mult(), 2.5), "global enemy_speed_mult stacks on stage speed")
-	tuning.enemy_speed_mult = 2.5
+	tuning.enemy_speed_mult = 2.0
 	tuning.wave_size_mult = 0.5
-	_check(main._wave_size(0) == 75, "wave_size_mult scales wave size (150 -> 75)")
+	_check(main._wave_size(0) == 55, "wave_size_mult scales wave size (110 -> 55)")
 	tuning.wave_size_mult = 1.0
 	tuning.crate_count_add = 2
 	main._begin_stage(0)
-	_check(main._crate_thresholds.size() == 6, "crate_count_add adds crates (4 + 2)")
+	_check(main._crate_thresholds.size() == int(StageTable.get_stage(0).crates) + 2, "crate_count_add adds crates (+2)")
 	tuning.crate_count_add = 0
 
 	print("[kcal gauge]")
@@ -205,6 +209,8 @@ func _run() -> void:
 	main._break_timer = 0.0
 	await process_frame
 	main.enemies.clear()
+	main._stage = main._stage.duplicate()
+	main._stage.hotdog_group = 3
 	main._hotdog_queue = 0
 	main._hotdog_timer = 0.0
 	main._update_hotdogs(0.016)
@@ -239,8 +245,16 @@ func _run() -> void:
 	main._spawn_pattern("wall")
 	_check(has_type.call(EnemyTypes.PIZZA) and has_type.call(EnemyTypes.JELLY), "wall = pizzas with jelly behind")
 	main.enemies.clear()
-	main._spawn_pattern("flood")
-	_check(main.enemies.count == 9, "flood spans the field with 9 jellies")
+	main._spawn_pattern("scatter")
+	var sc_min_x := INF
+	var sc_max_x := -INF
+	var sc_zs := {}
+	for e in main.enemies.count:
+		sc_min_x = minf(sc_min_x, main.enemies.xs[e])
+		sc_max_x = maxf(sc_max_x, main.enemies.xs[e])
+		sc_zs[snappedf(main.enemies.zs[e], 0.5)] = true
+	_check(main.enemies.count >= 6 and main.enemies.count <= 8, "scatter sends 6-8 jellies")
+	_check(sc_max_x - sc_min_x < 7.0 and sc_zs.size() >= 3, "scatter leaves gaps and is not one straight row")
 	main.enemies.clear()
 	main._spawn_pattern("fries_line")
 	var fx: float = main.enemies.xs[0]
@@ -265,26 +279,108 @@ func _run() -> void:
 	main.weapon = Weapons.SPREAD
 	main.weapon_level = 3
 	main._fire_volley()
-	_check(main.bullets.count == 5, "SPREAD Lv3 fires 5 bullets")
-	var spread_ok: bool = main.bullets.vxs[0] < 0.0 and main.bullets.vxs[4] > 0.0
+	_check(main.bullets.count == 3, "SPREAD Lv3 fires 3 bullets")
+	var spread_ok: bool = main.bullets.vxs[0] < 0.0 and main.bullets.vxs[2] > 0.0
 	_check(spread_ok, "SPREAD fans out left and right")
 	main.bullets.clear()
 	main.weapon = Weapons.LASER
 	main.weapon_level = 5
 	main._fire_volley()
-	_check(main.bullets.count == 3 and main.bullets.pierce[0] == 5, "LASER Lv5 fires 3 lines that pierce 5")
+	_check(main.bullets.count == 2 and main.bullets.pierce[0] == 3, "LASER Lv5 fires 2 lines that pierce 3")
 	main.bullets.clear()
 	main.weapon = Weapons.HOMING
 	main.weapon_level = 1
 	main.enemies.clear()
-	main.enemies.spawn(EnemyTypes.JELLY, 4.0, -10.0)
+	main.enemies.spawn(EnemyTypes.JELLY, 1.8, -10.0)
+	main.player.position.x = 0.0
+	main._volley = 1
 	main._fire_volley()
 	var vx0: float = main.bullets.vxs[0]
 	for i in 30:
 		main._steer_homing(0.05)
 		main.bullets.advance(0.05, -40.0)
-	_check(main.bullets.count == 1 and main.bullets.xs[0] > 1.5, "HOMING missile curves toward the target (x=%.1f)" % main.bullets.xs[0])
+	_check(main.bullets.count == 1 and main.bullets.xs[0] > 1.0, "HOMING missile curves toward a target in its lock width (x=%.1f)" % main.bullets.xs[0])
 	_check(main.bullets.kinds[0] == BulletPool.CARROT and vx0 != 0.0, "missile launches at an angle")
+	main.bullets.clear()
+	main.enemies.clear()
+	main.enemies.spawn(EnemyTypes.JELLY, 4.5, -10.0)
+	main._volley = 1
+	main._fire_volley()
+	var mx: float = main.bullets.xs[0]
+	main._steer_homing(0.05)
+	main._steer_homing(0.05)
+	_check(main.bullets.targets[0] == 0, "HOMING ignores enemies outside its lock width")
+
+	print("[knife aura]")
+	main._begin_stage(0)
+	main.enemies.clear()
+	main.player.position.x = 0.0
+	main.knife_level = 1
+	main._apply_knife_level()
+	var pz := tuning.player_z
+	main.enemies.spawn(EnemyTypes.JELLY, 1.0, pz - 0.5)
+	main.enemies.spawn(EnemyTypes.JELLY, 0.0, pz - 6.0)
+	main.enemies.spawn(EnemyTypes.JELLY, 0.5, pz + 1.0)
+	var kills_before: int = main.kills
+	main._knife_timer = 0.0
+	main._update_knife(0.016)
+	_check(main.kills == kills_before + 1 and main.enemies.count == 2, "knife aura cuts food in its front half circle only")
+	_check(main._knife_timer > 1.0, "knife aura waits its interval before the next cut")
+	_check(main._knife_aura.visible and main._knife_aura.level == 1, "knife aura is shown once owned")
+	var k := Pickup.new()
+	k.setup(Pickup.KNIFE)
+	main._collect(k)
+	k.free()
+	_check(main.knife_level == 2 and is_equal_approx(main._knife_aura.radius, Weapons.KNIFE_RADIUS[1]), "knife item levels the aura and grows its radius")
+
+	print("[crate drops]")
+	main._begin_stage(0)
+	main._crate_drops = 0
+	var c1 := SupplyCrate.new()
+	main.add_child(c1)
+	main._crates.append(c1)
+	main._open_crate(c1)
+	var c2 := SupplyCrate.new()
+	main.add_child(c2)
+	main._crates.append(c2)
+	main._open_crate(c2)
+	_check(main._pickups.size() == 4 and main._pickups[0].kind == Pickup.KNIFE and main._pickups[1].kind == Pickup.WEAPON,
+			"salad boxes drop knife first, then weapon items")
+	main._clear_pickups()
+
+	print("[weapon choice]")
+	main._begin_stage(0)
+	main.player.position.x = 0.0
+	main._drop_weapon_choice(0.0, tuning.player_z - 3.0)
+	var colors := {}
+	for it: Pickup in main._pickups:
+		colors[it.weapon] = it.position.x
+	_check(main._pickups.size() == 3 and colors.size() == 3, "a weapon choice drops red, blue and green side by side")
+	_check(colors[Weapons.SPREAD] < colors[Weapons.LASER] and colors[Weapons.LASER] < colors[Weapons.HOMING], "choices are ordered left to right")
+	main.player.position.x = colors[Weapons.HOMING]
+	for i in 20:
+		main._update_pickups(0.05)
+	_check(main.weapon == Weapons.HOMING and main._pickups.is_empty(), "taking one choice removes the others")
+	_check(main.unlocked.has(Weapons.HOMING), "a taken weapon is unlocked for later stages")
+
+	print("[start weapon picker]")
+	main.unlocked.assign([Weapons.SPREAD])
+	main._begin_stage(0)
+	_check(not main.choosing_weapon, "no picker while only SPREAD is unlocked")
+	main.unlocked.assign([Weapons.SPREAD, Weapons.HOMING])
+	main._begin_stage(1)
+	_check(main.choosing_weapon and main._picker.visible and main._picker_row.get_child_count() == 2, "picker shows the unlocked weapons")
+	for i in 60:
+		main._update_wave_state(0.1)
+	_check(main.state == main.State.WAVE_BREAK and main.wave_index == -1, "stage waits until a weapon is chosen")
+	main._choose_start_weapon(Weapons.HOMING)
+	_check(main.weapon == Weapons.HOMING and main.weapon_level == 1 and not main.choosing_weapon, "chosen weapon starts at Lv1")
+	for i in 40:
+		main._update_wave_state(0.1)
+	_check(main.wave_index == 0, "stage starts after the choice")
+	main._start_game()
+	_check(main.unlocked.size() == 1 and main.unlocked[0] == Weapons.SPREAD and not main.choosing_weapon, "new game forgets unlocked weapons")
+	main.unlocked.assign([Weapons.SPREAD])
 
 	print("[items]")
 	main._begin_stage(0)
@@ -299,17 +395,17 @@ func _run() -> void:
 	main._collect(item)
 	_check(main.weapon == Weapons.LASER and main.weapon_level == 2, "other color switches weapon and keeps level")
 	var p := Pickup.new()
-	p.setup(Pickup.POWER, 1.0)
+	p.setup(Pickup.POWER)
 	for i in 6:
 		main._collect(p)
 	_check(main.weapon_level == Weapons.MAX_LEVEL, "P items cap at Lv%d" % Weapons.MAX_LEVEL)
 	p.free()
 	var w0 := item.weapon
-	item.update(tuning.item_cycle_time + 0.01)
-	_check(item.weapon == (w0 + 1) % Weapons.COUNT, "weapon item cycles color over time")
+	item.update(3.0)
+	_check(item.weapon == w0, "weapon items keep their color")
 	main.hp = 10
 	var water := Pickup.new()
-	water.setup(Pickup.WATER, 1.0)
+	water.setup(Pickup.WATER)
 	main._collect(water)
 	water.free()
 	_check(main.hp == 10 + tuning.water_heal, "water lowers the kcal gauge")

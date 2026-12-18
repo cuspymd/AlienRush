@@ -22,38 +22,46 @@ extends Resource
 @export_range(0.0, 1.5, 0.05) var tracking_lateral_ratio := 0.4
 
 @export_group("Weapon (fork)")
-## 빨강 SPREAD 계열. 레벨 1은 정면 1발, 레벨마다 부채꼴 탄이 2발씩 는다
-@export_range(1.0, 30.0, 0.5) var fire_rate := 6.0
+## 빨강 SPREAD 계열. 레벨별 탄 수 1/2/3/3/4 (weapons.gd)
+@export_range(1.0, 30.0, 0.5) var fire_rate := 5.0
 @export_range(5.0, 80.0, 1.0) var bullet_speed := 30.0
 ## 판정 폭 약 0.6m
 @export_range(0.05, 1.5, 0.05) var bullet_radius := 0.3
 @export_range(0.5, 10.0, 0.5) var bullet_damage := 1.0
 @export_range(0, 10, 1) var bullet_pierce := 0
 ## 부채꼴 탄 사이 각도
-@export_range(1.0, 30.0, 0.5) var spread_deg := 7.0
+@export_range(1.0, 30.0, 0.5) var spread_deg := 5.0
 @export var muzzle_offset_z := -0.6
 
 @export_group("Weapon (laser)")
-## 파랑 LASER 계열. 관통 수 = 레벨, 피해는 레벨마다 +25%
-@export_range(1.0, 30.0, 0.5) var laser_fire_rate := 9.0
+## 파랑 LASER 계열. 줄 수 1/1/1/2/2, 관통 1/1/2/2/3 (weapons.gd), 피해는 레벨마다 +15%
+@export_range(1.0, 30.0, 0.5) var laser_fire_rate := 7.0
 @export_range(10.0, 120.0, 1.0) var laser_speed := 45.0
 @export_range(0.05, 1.5, 0.05) var laser_radius := 0.18
 @export_range(0.25, 10.0, 0.25) var laser_damage := 1.0
 @export_range(0.1, 1.5, 0.05) var laser_spacing := 0.4
 
 @export_group("Weapon (carrot)")
-## 초록 HOMING 계열. 레벨에 따라 한 번에 1~4발
-@export_range(0.5, 15.0, 0.25) var homing_fire_rate := 2.5
+## 초록 HOMING 계열. 한 번에 1/1/2/2/3발 (weapons.gd)
+@export_range(0.5, 15.0, 0.25) var homing_fire_rate := 1.75
 @export_range(4.0, 60.0, 1.0) var homing_speed := 16.0
 @export_range(0.05, 1.5, 0.05) var homing_radius := 0.3
-@export_range(0.5, 10.0, 0.5) var homing_damage := 2.0
+@export_range(0.5, 10.0, 0.5) var homing_damage := 1.5
 ## 초당 회전 각도(라디안)
-@export_range(0.5, 20.0, 0.5) var homing_turn := 6.0
+@export_range(0.5, 20.0, 0.5) var homing_turn := 5.0
+## 유도탄이 노릴 수 있는 좌우 폭 (탄 위치 기준 ±m). 이 밖의 적은 쫓지 않는다
+@export_range(0.5, 10.0, 0.25) var homing_lock_width := 2.0
+
+@export_group("Knife aura")
+## 보조 무기 칼질 오라. 레벨별 반경, 피해, 간격은 weapons.gd. 여기 값은 전체 배율
+@export_range(0.25, 3.0, 0.05) var knife_radius_mult := 1.0
+@export_range(0.25, 5.0, 0.25) var knife_damage_mult := 1.0
+@export_range(0.25, 3.0, 0.05) var knife_interval_mult := 1.0
 
 @export_group("Enemies")
 ## 모든 음식 몬스터의 전진 속도 배율. 종류별 기본 속도(enemy_types.gd)와 스테이지 배율에 곱해진다
-## 기본 2.5: 젤리가 30m를 약 6초에 주파한다
-@export_range(0.25, 5.0, 0.05) var enemy_speed_mult := 2.5
+## 기본 2.0: 젤리가 30m를 약 7.5초에 주파한다
+@export_range(0.25, 5.0, 0.05) var enemy_speed_mult := 2.0
 ## 새로 스폰되는 음식 몬스터의 HP 배율
 @export_range(0.25, 5.0, 0.25) var enemy_hp_mult := 1.0
 
@@ -80,8 +88,8 @@ extends Resource
 @export_group("Salad box (2.4)")
 ## 스테이지별 상자 수(stage_table.gd)에 더하는 값. 스폰된 적 수 기준으로 고르게 배치한다. 재시작 시 적용.
 @export_range(-6, 6, 1) var crate_count_add := 0
-## 포크 발사기(초당 6발) 기준 약 2초 집중 사격
-@export_range(1, 60, 1) var crate_hits := 12
+## 포크 발사기(초당 6발) 기준 약 1.3초 집중 사격
+@export_range(1, 60, 1) var crate_hits := 8
 @export_range(0.2, 5.0, 0.1) var crate_speed := 1.2
 
 @export_group("Items")
@@ -90,10 +98,10 @@ extends Resource
 ## 좌우로 흔들리며 떨어지는 속도 (m/s). 벽에 닿으면 튕긴다
 @export_range(0.0, 5.0, 0.1) var item_drift := 0.8
 @export_range(0.2, 2.0, 0.05) var item_pickup_radius := 0.75
-## 무기 아이템 색이 바뀌는 간격(초)
-@export_range(0.2, 3.0, 0.05) var item_cycle_time := 1.0
+## 상자에서 나란히 떨어지는 무기 아이템 3개 사이 간격 (m). 하나를 먹으면 나머지는 사라진다
+@export_range(1.2, 3.0, 0.1) var weapon_choice_gap := 2.2
 ## 핫도그를 처치했을 때 P 아이템이 떨어질 확률
-@export_range(0.0, 1.0, 0.05) var power_drop_chance := 0.3
+@export_range(0.0, 1.0, 0.05) var power_drop_chance := 0.35
 ## 스테이지마다 떨어지는 물병 수 (다음 스테이지부터 적용)
 @export_range(0, 6, 1) var water_per_stage := 1
 @export_range(0, 20, 1) var water_heal := 5

@@ -106,6 +106,9 @@ SOUNDS = {
     "victory": (mix((0, notes([C5, E5, G5, C6, E6, G6], 0.12, 0.4, "square", 3.5)),
                     (0.78, mix(*[(0, tone(f, f, 0.8, "tri", decay=3, vol=0.6)) for f in (C5, E5, G5, C6)]))), 0.7),
     "gameover": (mix(*[(i * 0.2, tone(f, f * 0.94, 0.34, "tri", decay=3, vib=0.01)) for i, f in enumerate((392, 349, 311, 233))]), 0.75),
+    # 칼이 실제로 맞았을 때: 휙 하고 써는 소리 (다른 소리의 잡음이 바뀌지 않게 맨 뒤에 둔다)
+    "knife_hit": (mix((0, noise(0.12, 3000, 9000, 1800, attack=0.02, decay=4)), (0.04, noise(0.07, 7000, 1200, 500, decay=5)),
+                      (0.04, tone(1900, 1200, 0.16, "tri", decay=5, vol=0.35)), (0.04, tone(220, 90, 0.1, "sine", decay=4, vol=0.5))), 0.8),
 }
 
 

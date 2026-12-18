@@ -13,7 +13,7 @@ extends Node3D
 ##   --log-stats          1초마다 FPS와 개체 수 출력
 ##   --quit-after=SEC     SEC초 후 종료
 ##   --screenshot=PATH    종료 직전 화면을 PNG로 저장 (--quit-after와 함께)
-##   --crate-now          시작하자마자 건강 몬스터 3종을 하나씩 스폰
+##   --crate-now          시작하자마자 건강 몬스터 4종을 하나씩 스폰
 ##   --weapon=N           무기 계열 N으로 시작 (0 SPREAD, 1 LASER)
 ##   --level=N            무기 레벨 N으로 시작 (1~5)
 ##   --knife=N            칼질 오라 레벨 N으로 시작 (0~5)
@@ -87,8 +87,10 @@ var _knife_timer := 0.0
 var _knife_aura: KnifeAura
 var _drones: SideDrones
 var _sfx: Sfx
-## 이번 스테이지에 나온 샐러드와 브로콜리 수. 둘을 번갈아 낸다
+## 이번 스테이지에 쓴 등장 차례 수. 보조 무기 차례와 메인 무기 차례가 번갈아 온다
 var _crates_spawned := 0
+## 시간 차를 두고 나올 건강 몬스터 (종류, X좌표, 남은 시간)
+var _late_crates: Array[Vector3] = []
 ## 건강 몬스터를 먹어 내려간 칼로리 합 (밸런스 측정용)
 var healed_total := 0
 ## 유도탄을 좌우로 번갈아 쏘기 위한 발사 횟수
@@ -311,8 +313,8 @@ func _begin_stage(index: int) -> void:
 	_break_timer = tuning.stage_intro
 	print("[stage] %d %s" % [stage_index + 1, _stage.title])
 	if _crate_now:
-		for kind in 3:
-			_spawn_crate(kind, float(kind - 1) * 3.5, -12.0)
+		for kind in SupplyCrate.COUNT:
+			_spawn_crate(kind, (float(kind) - 1.5) * 2.6, -12.0)
 	if _choice_now:
 		_drop_weapon_choice(0.0, -14.0)
 	_spawn_burst(_stress)
@@ -398,6 +400,7 @@ func _clear_stage() -> void:
 	for crate in _crates:
 		crate.queue_free()
 	_crates.clear()
+	_late_crates.clear()
 	print("[stage] %d clear hp=%d kills=%d" % [stage_index + 1, hp, kills])
 
 
@@ -413,7 +416,7 @@ func _update_spawning(delta: float) -> void:
 		_spawned_total += n
 		while _next_crate < _crate_thresholds.size() and _spawned_total >= _crate_thresholds[_next_crate]:
 			_next_crate += 1
-			_spawn_crate(_next_crate_kind(), _rng.randf_range(-half + 0.8, half - 0.8), tuning.spawn_z)
+			_spawn_crate_turn()
 		while _next_water < _water_thresholds.size() and _spawned_total >= _water_thresholds[_next_water]:
 			_next_water += 1
 			_drop_item(Pickup.WATER, _rng.randf_range(-half + 0.8, half - 0.8), tuning.spawn_z + 2.0)
@@ -508,7 +511,7 @@ func _update_hotdogs(delta: float) -> void:
 			_hotdog_gap = tuning.hotdog_stagger
 			_hotdog_queue -= 1
 			_spawn_hotdog()
-	var every: float = float(_stage.hotdog_every) * tuning.hotdog_every_mult
+	var every := _hotdog_interval()
 	if to_spawn <= 0 or every <= 0.0:
 		return
 	_hotdog_timer -= delta
@@ -517,6 +520,17 @@ func _update_hotdogs(delta: float) -> void:
 	_hotdog_timer += every * _rng.randf_range(0.75, 1.25)
 	_hotdog_queue += int(_stage.hotdog_group)
 	_hotdog_gap = minf(_hotdog_gap, 0.0)
+
+
+## 지금의 핫도그 출현 간격(초). 뒤 웨이브일수록, 또 한 웨이브 안에서는 후반일수록 짧아진다.
+## 무기가 세지는 만큼 긴장감이 떨어지지 않게 하기 위해서다.
+func _hotdog_interval() -> float:
+	var every: float = float(_stage.hotdog_every) * tuning.hotdog_every_mult
+	var progress := clampf(float(wave_index) / float(maxi(_wave_count() - 1, 1)), 0.0, 1.0)
+	every *= lerpf(1.0, tuning.hotdog_last_wave_mult, progress)
+	if wave_index >= 0 and to_spawn * 2 < _wave_size(wave_index):
+		every *= tuning.hotdog_late_mult
+	return every
 
 
 func _spawn_hotdog() -> void:
@@ -691,9 +705,10 @@ func _reset_crates() -> void:
 	for crate in _crates:
 		crate.queue_free()
 	_crates.clear()
+	_late_crates.clear()
 	_spawned_total = 0
 	_next_crate = 0
-	# 샐러드와 브로콜리를 웨이브마다 나눠 웨이브 중반에 낸다 (1개면 절반, 2개면 1/3과 2/3 지점, 조금씩 무작위).
+	# 보조 무기 차례와 샐러드 차례를 웨이브마다 나눠 웨이브 중반에 낸다 (1개면 절반, 2개면 1/3과 2/3 지점, 조금씩 무작위).
 	var total := 0
 	var per_wave := _crates_per_wave(maxi(0, int(_stage.crates) + tuning.crate_count_add))
 	_crate_thresholds = PackedInt32Array()
@@ -728,13 +743,37 @@ func _crates_per_wave(n: int) -> PackedInt32Array:
 	return out
 
 
-## 브로콜리(보조 무기)와 샐러드(메인 무기)를 번갈아 낸다. 첫 번째는 브로콜리다.
-## 보조 무기가 모두 최고 레벨이면 샐러드만 낸다
-func _next_crate_kind() -> int:
+## 보조 무기 차례와 메인 무기 차례(샐러드)를 번갈아 낸다. 첫 차례는 보조 무기다.
+## 보조 무기 차례에는 브로콜리(칼)와 당근(유도탄)이 시간 차를 두고 다른 쪽에서 나온다. 하나를 놓쳐도 하나가 남는다.
+## 최고 레벨이 된 보조 무기의 몬스터는 나오지 않고, 둘 다 최고 레벨이면 샐러드가 나온다.
+func _spawn_crate_turn() -> void:
 	_crates_spawned += 1
-	if _crates_spawned % 2 == 1 and not _sub_options().is_empty():
-		return SupplyCrate.BROCCOLI
-	return SupplyCrate.SALAD
+	var kinds: Array[int] = []
+	if _crates_spawned % 2 == 1:
+		kinds = _sub_crates()
+	if kinds.is_empty():
+		kinds = [SupplyCrate.SALAD]
+	elif kinds.size() > 1 and _rng.randf() < 0.5:
+		kinds.reverse()
+	var limit := tuning.field_width * 0.5 - 0.8
+	var side := 1.0 if _rng.randf() < 0.5 else -1.0
+	for i in kinds.size():
+		var x := _rng.randf_range(-limit, limit) if kinds.size() == 1 else side * _rng.randf_range(1.0, limit)
+		if i == 0:
+			_spawn_crate(kinds[i], x, tuning.spawn_z)
+		else:
+			_late_crates.append(Vector3(kinds[i], x, tuning.crate_pair_delay * _rng.randf_range(0.8, 1.2)))
+		side = -side
+
+
+## 아직 최고 레벨이 아닌 보조 무기를 주는 몬스터 종류
+func _sub_crates() -> Array[int]:
+	var out: Array[int] = []
+	if knife_level < Weapons.KNIFE_MAX:
+		out.append(SupplyCrate.BROCCOLI)
+	if homing_level < Weapons.HOMING_MAX:
+		out.append(SupplyCrate.CARROT)
+	return out
 
 
 func _spawn_crate(kind: int, x: float, z: float) -> void:
@@ -751,6 +790,13 @@ func _spawn_crate(kind: int, x: float, z: float) -> void:
 ## 부수지 못해 방어선에 닿으면 건강식을 먹은 것이라 칼로리 게이지가 내려간다.
 ## 웨이브의 적을 다 처치하면 혼자 천천히 내려오는 빈 시간이 없게 빨리 내려온다.
 func _update_crates(delta: float) -> void:
+	for i in range(_late_crates.size() - 1, -1, -1):
+		var late := _late_crates[i]
+		late.z -= delta
+		_late_crates[i] = late
+		if late.z <= 0.0:
+			_late_crates.remove_at(i)
+			_spawn_crate(int(late.x), late.y, tuning.spawn_z)
 	var field_empty := wave_index >= 0 and to_spawn == 0 and enemies.count == 0
 	var speed := maxf(tuning.crate_speed, tuning.crate_clear_speed) if field_empty else tuning.crate_speed
 	for i in range(_crates.size() - 1, -1, -1):
@@ -782,20 +828,12 @@ func _open_crate(crate: SupplyCrate) -> void:
 	match crate.kind:
 		SupplyCrate.MELON:
 			_drop_item(Pickup.BOMB, x, z)
-		SupplyCrate.BROCCOLI when not _sub_options().is_empty():
-			_drop_sub_items(x, z)
+		SupplyCrate.BROCCOLI:
+			_drop_item(Pickup.KNIFE, x, z)
+		SupplyCrate.CARROT:
+			_drop_item(Pickup.HOMING, x, z)
 		_:
 			_drop_weapon_choice(x, z)
-
-
-## 아직 최고 레벨이 아닌 보조 무기 아이템 종류
-func _sub_options() -> Array[int]:
-	var out: Array[int] = []
-	if knife_level < Weapons.KNIFE_MAX:
-		out.append(Pickup.KNIFE)
-	if homing_level < Weapons.HOMING_MAX:
-		out.append(Pickup.HOMING)
-	return out
 
 
 # --- 떨어지는 아이템 ----------------------------------------------------------
@@ -810,29 +848,9 @@ func _drop_item(kind: int, x: float, z: float, weapon_kind := -1) -> Pickup:
 	return item
 
 
-## 함께 나온 보조 무기 아이템 사이의 앞뒤 간격 (m). 하나를 먹고 다른 쪽으로 갈 시간을 준다
-const SUB_ITEM_GAP := 3.0
-
-
 ## 메인 무기 아이템 2개(빨강, 파랑). 지금 무기와 같은 색은 레벨 +1, 다른 색은 레벨을 유지한 채 계열이 바뀐다.
 func _drop_weapon_choice(x: float, z: float) -> void:
 	_scatter_choice([_drop_item(Pickup.WEAPON, x, z, Weapons.SPREAD), _drop_item(Pickup.WEAPON, x, z, Weapons.LASER)])
-
-
-## 보조 무기 아이템(칼, 당근). 교체가 아니라 더해지는 것이라 하나를 먹어도 나머지가 사라지지 않는다.
-## 둘 다 먹을 수 있게 앞뒤로 간격을 두고 좁게 흩어진다. 최고 레벨이 된 것은 나오지 않는다.
-func _drop_sub_items(x: float, z: float) -> void:
-	var items: Array[Pickup] = []
-	for kind in _sub_options():
-		items.append(_drop_item(kind, x, z))
-	if _rng.randf() < 0.5:
-		items.reverse()
-	var side := 1.0 if _rng.randf() < 0.5 else -1.0
-	for i in items.size():
-		var a := side * _rng.randf_range(tuning.weapon_choice_spread / 4.0, tuning.weapon_choice_spread / 2.0)
-		items[i].vx = tuning.item_fall_speed * tan(deg_to_rad(a))
-		items[i].position.z -= SUB_ITEM_GAP * float(i)
-		side = -side
 
 
 ## 상자 자리에서 터져 나온 선택지들이 왼쪽과 오른쪽으로 무작위 각도로 흩어진다. 어느 것이 어느 쪽인지도 무작위다.
@@ -1053,32 +1071,56 @@ func _apply_knife_level() -> void:
 		_knife_aura.set_level(knife_level, _knife_radius())
 
 
-## 주기적으로 플레이어 앞쪽 반원(반경 안, 플레이어보다 위쪽) 안의 모든 음식을 벤다.
+## 주기적으로 플레이어 앞쪽 반원(반경 안, 플레이어보다 위쪽) 안의 모든 음식을 베고, 살아남은 적은 밀어낸다.
 ## 음식은 앞에서만 오므로 뒤쪽은 베지 않는다. 옆으로 스치는 적은 잡도록 몸 반지름만큼은 여유를 둔다.
 func _update_knife(delta: float) -> void:
 	if knife_level <= 0:
 		return
+	var r := _knife_radius()
+	_cut_crumbs(r)
 	_knife_timer -= delta
 	if _knife_timer > 0.0:
 		return
 	_knife_timer += Weapons.KNIFE_INTERVAL[knife_level - 1] * tuning.knife_interval_mult
-	var r := _knife_radius()
 	_knife_aura.set_level(knife_level, r)
 	_knife_aura.pulse()
-	_sfx.play("knife")
 	var dmg: float = Weapons.KNIFE_DAMAGE[knife_level - 1] * tuning.knife_damage_mult
 	var px := player.position.x
 	var pz := tuning.player_z
 	var r2 := r * r
+	var hit := 0
 	for e in enemies.count:
 		var dx := enemies.xs[e] - px
 		var dz := enemies.zs[e] - pz
 		if dz > KNIFE_BACK_MARGIN or dx * dx + dz * dz > r2 or enemies.hps[e] <= 0.0:
 			continue
-		_shed_crumbs(enemies.types[e], enemies.xs[e], enemies.zs[e])
+		hit += 1
+		_shed_crumbs(e, dmg)
 		if enemies.damage(e, dmg):
 			_on_kill(enemies.types[e], enemies.xs[e], enemies.zs[e])
+		else:
+			# 살아남은 적은 밀려나 다시 쏠 시간을 번다
+			enemies.pushes[e] = tuning.knife_knockback
 	enemies.remove_dead()
+	# 실제로 벤 순간이 손에 잡히게 헛스윙과 소리, 흔들림을 다르게 한다
+	_sfx.play("knife_hit" if hit > 0 else "knife")
+	if hit > 0:
+		_shake = maxf(_shake, 0.08)
+
+
+## 칼 범위에 들어온 부스러기는 베는 간격을 기다리지 않고 바로 없앤다. 간격 사이에 빠져나와 맞지 않게 하기 위해서다.
+func _cut_crumbs(r: float) -> void:
+	var r2 := (r + CrumbPool.RADIUS) * (r + CrumbPool.RADIUS)
+	var cut := false
+	for c in range(_crumbs.count - 1, -1, -1):
+		var dx := _crumbs.xs[c] - player.position.x
+		var dz := _crumbs.zs[c] - tuning.player_z
+		if dz <= KNIFE_BACK_MARGIN and dx * dx + dz * dz <= r2:
+			_crumbs.remove_at(c)
+			cut = true
+	if cut:
+		_knife_aura.pulse()
+		_sfx.play("knife_hit")
 
 
 ## 자동 조종: 상자를 먼저, 없으면 가장 아래(급한) 아이템을 쫓는다
@@ -1148,10 +1190,10 @@ func _build_debug_panel() -> void:
 	_debug_panel.add_button("Restart", _retry_stage)
 	_debug_panel.add_button("Prev stage", _debug_prev_stage)
 	_debug_panel.add_button("Next stage", func() -> void: _begin_stage(stage_index + 1))
-	_debug_panel.add_button("Crate", func() -> void: _spawn_crate(_crate_id % 3, player.position.x, -14.0))
+	_debug_panel.add_button("Crate", func() -> void: _spawn_crate(_crate_id % SupplyCrate.COUNT, player.position.x, -14.0))
 	_debug_panel.add_button("Weapon item", func() -> void: _drop_weapon_choice(player.position.x, -10.0))
 	_debug_panel.add_button("P item", func() -> void: _drop_item(Pickup.POWER, player.position.x, -10.0))
-	_debug_panel.add_button("Sub item", func() -> void: _drop_sub_items(player.position.x, -10.0))
+	_debug_panel.add_button("Sub item", func() -> void: _drop_item(Pickup.HOMING if knife_level > homing_level else Pickup.KNIFE, player.position.x, -10.0))
 	_debug_panel.add_button("Bomb", func() -> void: _drop_item(Pickup.BOMB, player.position.x, -10.0))
 	_debug_panel.add_button("+100", func() -> void: _spawn_burst(100))
 	_debug_panel.add_toggle("God", func(on: bool) -> void: _god = on, _god)
@@ -1300,7 +1342,7 @@ func _resolve_bullet_hits() -> void:
 				_sfx.play("crate_hit")
 		elif best >= 0:
 			target_id = eids[best]
-			_shed_crumbs(etypes[best], exs[best], ezs[best])
+			_shed_crumbs(best, bullets.damages[b])
 			if enemies.damage(best, bullets.damages[b]):
 				_on_kill(etypes[best], exs[best], ezs[best])
 			# damage()가 enemies.hps를 바꾸므로 지역 사본을 갱신한다.
@@ -1372,9 +1414,19 @@ func _explode(x: float, z: float) -> void:
 		print("[blast] hit=%d" % hit)
 
 
-## 피자가 맞은 자리에서 부스러기가 좌우로 튀며 떨어진다
-func _shed_crumbs(t: int, x: float, z: float) -> void:
-	for i in EnemyTypes.CRUMBS[t]:
+## 피해를 주기 직전에 부른다. 이번 피해로 HP가 기준 아래로 떨어지는 피자만 부스러기를 2~3개 뿌린다.
+## 기준을 지나는 순간은 한 번뿐이라 피자마다 한 번만 뿌린다. 그 피해로 죽으면 폭발만 하고 뿌리지 않는다.
+func _shed_crumbs(e: int, amount: float) -> void:
+	var most: int = EnemyTypes.CRUMBS[enemies.types[e]]
+	if most == 0:
+		return
+	var limit := enemies.max_hps[e] * tuning.crumb_hp_ratio
+	var left := enemies.hps[e] - amount
+	if enemies.hps[e] <= limit or left > limit or left <= 0.0:
+		return
+	var x := enemies.xs[e]
+	var z := enemies.zs[e]
+	for i in _rng.randi_range(most - 1, most):
 		var vx := _rng.randf_range(-tuning.crumb_spread, tuning.crumb_spread)
 		var vz := tuning.crumb_speed * _rng.randf_range(0.8, 1.2)
 		_crumbs.spawn(x + _rng.randf_range(-0.4, 0.4), z + 0.3, vx, vz)

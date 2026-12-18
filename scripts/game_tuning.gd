@@ -59,6 +59,8 @@ extends Resource
 @export_range(0.25, 3.0, 0.05) var knife_radius_mult := 1.0
 @export_range(0.25, 5.0, 0.25) var knife_damage_mult := 1.0
 @export_range(0.25, 3.0, 0.05) var knife_interval_mult := 1.0
+## 칼에 맞고 살아남은 적을 위쪽으로 밀어내는 거리 (m)
+@export_range(0.0, 6.0, 0.25) var knife_knockback := 1.5
 
 @export_group("Enemies")
 ## 모든 음식 몬스터의 전진 속도 배율. 종류별 기본 속도(enemy_types.gd)와 스테이지 배율에 곱해진다
@@ -71,8 +73,10 @@ extends Resource
 ## 새로 스폰되는 음식 몬스터의 HP 배율
 @export_range(0.25, 5.0, 0.25) var enemy_hp_mult := 1.0
 
-## 피자가 맞을 때 떨어지는 부스러기. 플레이어가 맞으면 오르는 칼로리. 1이 쌓일 때마다 게이지가 한 칸 찬다
-@export_range(0.0, 3.0, 0.05) var crumb_damage := 0.25
+## 피자의 HP가 이 비율 이하로 떨어지는 순간 부스러기를 한 번만 2~3개 뿌린다
+@export_range(0.0, 1.0, 0.05) var crumb_hp_ratio := 0.5
+## 부스러기를 플레이어가 맞으면 오르는 칼로리. 1이 쌓일 때마다 게이지가 한 칸 찬다
+@export_range(0.0, 3.0, 0.05) var crumb_damage := 1.0
 ## 떨어지는 속도와 좌우로 퍼지는 최대 속도 (m/s)
 @export_range(1.0, 15.0, 0.5) var crumb_speed := 5.0
 @export_range(0.0, 5.0, 0.1) var crumb_spread := 2.5
@@ -95,6 +99,10 @@ extends Resource
 @export_range(0.0, 10.0, 0.5) var wave_break := 3.0
 ## 핫도그 출현 간격 배율. 작을수록 자주 나온다
 @export_range(0.2, 4.0, 0.05) var hotdog_every_mult := 1.0
+## 마지막 웨이브의 핫도그 간격 배율. 첫 웨이브(1.0)부터 이 값까지 웨이브마다 고르게 줄어든다
+@export_range(0.2, 1.0, 0.05) var hotdog_last_wave_mult := 0.65
+## 한 웨이브의 적이 절반 넘게 나온 뒤의 핫도그 간격 배율 (위 배율에 곱한다)
+@export_range(0.2, 1.0, 0.05) var hotdog_late_mult := 0.8
 ## 한 무리의 핫도그가 한 마리씩 나오는 시차(초)
 @export_range(0.05, 2.0, 0.05) var hotdog_stagger := 0.45
 ## 스테이지 시작 배너 시간
@@ -103,12 +111,14 @@ extends Resource
 @export_range(0.0, 10.0, 0.5) var stage_clear_time := 3.0
 
 @export_group("Healthy food (2.4)")
-## 샐러드와 브로콜리 수(stage_table.gd)에 더하는 값. 웨이브마다 나눠 웨이브 중반에 나온다. 재시작 시 적용.
+## 등장 차례 수(stage_table.gd)에 더하는 값. 웨이브마다 나눠 웨이브 중반에 나온다. 재시작 시 적용.
 @export_range(-6, 6, 1) var crate_count_add := 0
-## 부수는 데 필요한 발 수. 수박은 0.6배 (supply_crate.gd)
+## 부수는 데 필요한 발 수. 브로콜리와 수박은 0.6배, 당근은 0.4배 (supply_crate.gd)
 @export_range(1, 60, 1) var crate_hits := 8
 ## 내려오는 속도 (m/s). 수박은 1.4배. 비교: 젤리는 첫 웨이브에서 4m/s
 @export_range(0.2, 10.0, 0.1) var crate_speed := 3.0
+## 브로콜리와 당근이 이어서 나오는 시간 차 (초, ±20%)
+@export_range(0.0, 10.0, 0.5) var crate_pair_delay := 3.5
 ## 부수지 못하고 방어선에 닿았을 때 내려가는 칼로리
 @export_range(0, 10, 1) var crate_heal := 2
 ## 웨이브의 적을 다 처치한 뒤 남은 건강 몬스터가 내려오는 속도 (m/s)

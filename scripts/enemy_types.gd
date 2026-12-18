@@ -30,8 +30,9 @@ const WINDUP := [0.0, 0.0, 0.0, 0.7, 0.0, 0.0, 0.0]
 ## 처치되면 이 종류로 갈라진다 (-1이면 없음)와 그 수
 const SPLIT_INTO := [-1, -1, -1, -1, -1, KERNEL, -1]
 const SPLIT_COUNT := [0, 0, 0, 0, 0, 4, 0]
-## 맞을 때마다 떨어뜨리는 부스러기 수 (crumb_pool.gd). 맞을수록 몸도 작아진다
-const CRUMBS := [0, 0, 2, 0, 0, 0, 0]
+## HP가 GameTuning.crumb_hp_ratio 아래로 떨어지는 순간 한 번만 뿌리는 부스러기의 최대 수 (최소는 하나 적다, crumb_pool.gd).
+## 맞을수록 몸도 작아진다
+const CRUMBS := [0, 0, 3, 0, 0, 0, 0]
 ## 처치되면 폭탄처럼 터져 주위의 적에게 피해를 주는지 (GameTuning.blast_radius, blast_damage)
 const EXPLODES := [false, false, true, false, false, false, false]
 ## 젤리: 포도색, 도넛: 분홍 글레이즈, 피자: 구운 치즈 주황, 핫도그: 케첩 빨강,

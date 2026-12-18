@@ -4,23 +4,26 @@ extends Node3D
 ## 부수지 못해 방어선에 닿으면 건강식을 먹은 것이라 칼로리 게이지가 내려간다.
 ## 종류마다 떨어뜨리는 것이 다르다. 머리 위 글씨로 무엇이 나올지 알려 준다.
 ##   SALAD     샐러드 그릇. 메인 무기 선택 (빨강, 파랑)
-##   BROCCOLI  브로콜리. 보조 무기 선택 (칼, 당근). 좌우로 흔들리며 내려온다
+##   BROCCOLI  브로콜리. 보조 무기 칼. 좌우로 흔들리며 내려온다
+##   CARROT    당근. 보조 무기 유도탄. 곧게 내려온다
 ##   MELON     수박. 폭탄. 빨리 굴러오는 대신 덜 튼튼하다
 ## 동시에 몇 개만 존재하므로 적과 달리 노드로 만든다. 이동과 판정은 main.gd가 담당한다.
 
-enum { SALAD, BROCCOLI, MELON }
+enum { SALAD, BROCCOLI, MELON, CARROT }
 
-const NAMES := ["SALAD", "BROCCOLI", "MELON"]
+const COUNT := 4
+
+const NAMES := ["SALAD", "BROCCOLI", "MELON", "CARROT"]
 ## 머리 위에 함께 보여 주는 내용물
-const DROPS := ["WEAPON", "SUB", "BOMB"]
+const DROPS := ["WEAPON", "+KNIFE", "BOMB", "+HOMING"]
 ## 기본 값(GameTuning.crate_hits, crate_speed)에 곱하는 배율
-const HITS_MULT := [1.0, 1.0, 0.6]
-const SPEED_MULT := [1.0, 1.0, 1.4]
+const HITS_MULT := [1.0, 0.6, 0.6, 0.4]
+const SPEED_MULT := [1.0, 1.0, 1.4, 1.0]
 ## 좌우로 흔들리는 속도 (m/s)
-const SWAY := [0.0, 2.0, 0.0]
-## 건강한 몬스터는 모두 초록 계열이다
-const COLOR := [Color(0.4, 0.85, 0.35), Color(0.12, 0.5, 0.2), Color(0.65, 0.95, 0.25)]
-const LABEL_COLOR := [Color(0.75, 0.85, 1.0), Color(0.9, 0.95, 0.9), Color(1.0, 0.65, 0.3)]
+const SWAY := [0.0, 2.0, 0.0, 0.0]
+## 건강한 몬스터는 초록 계열이다 (당근은 주황 몸통에 초록 잎)
+const COLOR := [Color(0.4, 0.85, 0.35), Color(0.12, 0.5, 0.2), Color(0.65, 0.95, 0.25), Color(1.0, 0.5, 0.12)]
+const LABEL_COLOR := [Color(0.75, 0.85, 1.0), Color(0.9, 0.95, 0.9), Color(1.0, 0.65, 0.3), Color(0.6, 1.0, 0.55)]
 
 const FLASH_TIME := 0.06
 
@@ -50,12 +53,19 @@ func _ready() -> void:
 	_mat.emission = Color(0.05, 0.25, 0.05)
 	_body = Node3D.new()
 	add_child(_body)
+	var leaf := StandardMaterial3D.new()
+	leaf.albedo_color = Color(0.3, 0.8, 0.25)
 	match kind:
 		BROCCOLI:
 			_add_cylinder(0.2, 0.26, 0.5, 0.25, Color(0.65, 0.85, 0.45))
 			_add_ball(0.42, Vector3(0.0, 0.8, 0.0))
 			_add_ball(0.3, Vector3(-0.36, 0.65, 0.0))
 			_add_ball(0.3, Vector3(0.36, 0.65, 0.0))
+		CARROT:
+			# 뾰족한 끝이 아래로 가게 세운 당근
+			_add_cylinder(0.34, 0.05, 1.0, 0.5, COLOR[CARROT], _mat)
+			_add_ball(0.2, Vector3(-0.14, 1.1, 0.0), leaf)
+			_add_ball(0.24, Vector3(0.1, 1.16, 0.0), leaf)
 		MELON:
 			_add_ball(0.6, Vector3(0.0, 0.6, 0.0))
 		_:
@@ -75,18 +85,20 @@ func _ready() -> void:
 	_update_label()
 
 
-func _add_ball(radius: float, at: Vector3) -> void:
+func _add_ball(radius: float, at: Vector3, mat: Material = null) -> void:
 	var ball := SphereMesh.new()
 	ball.radius = radius
 	ball.height = radius * 2.0
 	ball.radial_segments = 12
 	ball.rings = 6
-	_add_mesh(ball, _mat, at)
+	_add_mesh(ball, mat if mat != null else _mat, at)
 
 
-func _add_cylinder(top: float, bottom: float, height: float, y: float, color: Color) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
+func _add_cylinder(top: float, bottom: float, height: float, y: float, color: Color, shared: Material = null) -> void:
+	var mat := shared
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		(mat as StandardMaterial3D).albedo_color = color
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = top
 	cyl.bottom_radius = bottom

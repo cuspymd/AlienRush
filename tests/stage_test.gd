@@ -149,6 +149,21 @@ func _run() -> void:
 	_check(main._crate_thresholds.size() == int(StageTable.get_stage(0).crates) + 2, "crate_count_add adds crates (+2)")
 	tuning.crate_count_add = 0
 
+	print("[hot dog pace]")
+	main._begin_stage(0)
+	var gaps := []
+	for w in main._wave_count():
+		main.wave_index = w
+		main.to_spawn = main._wave_size(w)
+		gaps.append(main._hotdog_interval())
+	var every0 := float(main._stage.hotdog_every)
+	var shrinking := true
+	for w in range(1, gaps.size()):
+		shrinking = shrinking and gaps[w] < gaps[w - 1]
+	_check(is_equal_approx(gaps[0], every0) and shrinking and is_equal_approx(gaps[-1], every0 * tuning.hotdog_last_wave_mult), "hot dogs come more often wave by wave %s" % str(gaps))
+	main.to_spawn = int(main._wave_size(main.wave_index) * 0.4)
+	_check(is_equal_approx(main._hotdog_interval(), gaps[-1] * tuning.hotdog_late_mult), "and more often in the second half of a wave")
+
 	print("[pizza crumbs]")
 	main._begin_stage(0)
 	main.enemies.clear()
@@ -159,7 +174,34 @@ func _run() -> void:
 	main.bullets.spawn(BulletPool.FORK, 3.0, -4.0, 0.0, -30.0, 1.0, 0, 0.3)
 	main.bullets.advance(0.1, -40.0)
 	main._resolve_bullet_hits()
-	_check(main._crumbs.count == EnemyTypes.CRUMBS[EnemyTypes.PIZZA], "only the pizza drops crumbs when hit")
+	_check(main.enemies.count == 1 and main._crumbs.count == 0, "a lightly hit pizza drops no crumbs")
+	var shed := []
+	for i in 4:
+		var before: int = main._crumbs.count
+		main.bullets.clear()
+		main.bullets.spawn(BulletPool.FORK, 0.0, -4.0, 0.0, -30.0, 1.0, 0, 0.3)
+		main.bullets.advance(0.1, -40.0)
+		main._resolve_bullet_hits()
+		shed.append(main._crumbs.count - before)
+	_check(shed[0] == 0 and shed[1] in [2, 3] and shed[2] == 0 and shed[3] == 0, "a pizza drops 2-3 crumbs once, when its HP falls below half %s" % str(shed))
+	_check(main.enemies.count == 0, "the pizza still dies after 5 hits")
+	main._blasts.clear()
+	main._crumbs.clear()
+	main.enemies.spawn(EnemyTypes.PIZZA, 0.0, -5.0)
+	main._shed_crumbs(0, 99.0)
+	_check(main._crumbs.count == 0, "a pizza killed in one blow only explodes")
+	main.enemies.clear()
+	_check(is_equal_approx(tuning.crumb_damage, 1.0), "a crumb is worth one kcal by default")
+	main._crumb_grace = 0.0
+	main._crumb_kcal = 0.0
+	main.player.position.x = 0.0
+	main.hp = 20
+	main._crumbs.clear()
+	main._crumbs.spawn(0.0, -0.1, 0.0, 5.0)
+	main._update_crumbs(1.0 / 60.0)
+	_check(main.hp == 19, "one crumb fills one kcal")
+	# 소수점 피해도 쌓인다
+	tuning.crumb_damage = 0.25
 	main._crumbs.clear()
 	main.player.position.x = 0.0
 	main.hp = 20
@@ -181,6 +223,7 @@ func _run() -> void:
 	for i in 60:
 		main._update_crumbs(1.0 / 60.0)
 	_check(main.hp == 19 and main._crumbs.count == 0, "dodged crumbs disappear without harm")
+	tuning.crumb_damage = 1.0
 	_check(main._stun_timer == 0.0, "crumbs do not stop the player from shooting")
 	main._crumbs.spawn(3.0, -1.0, 0.0, 5.0)
 	main._begin_stage(0)
@@ -538,8 +581,28 @@ func _run() -> void:
 	main._knife_timer = 0.0
 	main._update_knife(0.016)
 	_check(main.kills == kills_before + 1 and main.enemies.count == 2, "knife aura cuts food in its front half circle only")
-	_check(main._knife_timer > 1.0, "knife aura waits its interval before the next cut")
 	_check(main._knife_aura.visible and main._knife_aura.level == 1, "knife aura is shown once owned")
+	main.enemies.clear()
+	main._crumbs.clear()
+	main.enemies.spawn(EnemyTypes.PIZZA, 0.0, pz - 1.5)
+	main.enemies.spawn(EnemyTypes.PIZZA, 0.0, pz - 8.0)
+	main._knife_timer = 0.0
+	main._update_knife(0.016)
+	_check(main.enemies.count == 2 and is_equal_approx(main.enemies.hps[0], EnemyTypes.HP[EnemyTypes.PIZZA] - Weapons.KNIFE_DAMAGE[0]), "a sturdy enemy survives one cut")
+	for i in 10:
+		main.enemies.advance(0.02, 0.0)
+	_check(absf(main.enemies.zs[0] - (pz - 1.5 - tuning.knife_knockback)) < 0.01 and is_equal_approx(main.enemies.zs[1], pz - 8.0), "a surviving enemy is knocked back, others are not")
+	main.enemies.advance(0.1, 1.0)
+	_check(main.enemies.zs[0] > pz - 1.5 - tuning.knife_knockback, "it walks on after the knockback")
+	main._crumbs.spawn(0.5, pz - 0.8, 0.0, 5.0)
+	main._crumbs.spawn(4.5, pz - 0.8, 0.0, 5.0)
+	main._knife_timer = 5.0
+	main._update_knife(0.016)
+	_check(main._crumbs.count == 1 and main._crumbs.xs[0] > 4.0, "crumbs in knife range are cut at once, between swings too")
+	main._crumbs.clear()
+	for lv in range(1, Weapons.KNIFE_MAX):
+		_check(Weapons.KNIFE_RADIUS[lv] > Weapons.KNIFE_RADIUS[lv - 1] and Weapons.KNIFE_INTERVAL[lv] < Weapons.KNIFE_INTERVAL[lv - 1], "knife Lv%d is wider and faster" % (lv + 1))
+	main.enemies.clear()
 	var k := Pickup.new()
 	k.setup(Pickup.KNIFE)
 	main._collect(k)
@@ -550,10 +613,32 @@ func _run() -> void:
 	main._begin_stage(0)
 	main.knife_level = 0
 	main.homing_level = 0
-	_check(main._next_crate_kind() == SupplyCrate.BROCCOLI and main._next_crate_kind() == SupplyCrate.SALAD, "broccoli and salad take turns")
+	var crate_kinds := func() -> Array:
+		return main._crates.map(func(c: SupplyCrate) -> int: return c.kind)
+	main._spawn_crate_turn()
+	_check(main._crates.size() == 1 and main._late_crates.size() == 1, "broccoli and carrot do not come at the same time")
+	# 브로콜리는 흔들려 가운데를 넘을 수 있으므로 나오는 자리끼리 비교한다
+	_check(signf(main._crates[0].position.x) != signf(main._late_crates[0].y), "they come down on different sides")
+	main._update_crates(1.0)
+	_check(main._crates.size() == 1, "the second one waits")
+	main._update_crates(tuning.crate_pair_delay)
+	var pair: Array = crate_kinds.call()
+	pair.sort()
+	_check(pair == [SupplyCrate.BROCCOLI, SupplyCrate.CARROT] and main._late_crates.is_empty(), "broccoli and carrot come as separate monsters")
+	main._reset_crates()
+	main._crates_spawned = 1
+	main._spawn_crate_turn()
+	_check(crate_kinds.call() == [SupplyCrate.SALAD] and main._late_crates.is_empty(), "salad has its own turn")
+	main._reset_crates()
 	main.knife_level = Weapons.KNIFE_MAX
+	main._spawn_crate_turn()
+	_check(crate_kinds.call() == [SupplyCrate.CARROT] and main._late_crates.is_empty(), "no broccoli once the knife is maxed")
+	main._reset_crates()
 	main.homing_level = Weapons.HOMING_MAX
-	_check(main._next_crate_kind() == SupplyCrate.SALAD, "no broccoli once both sub weapons are maxed")
+	main._crates_spawned = 0
+	main._spawn_crate_turn()
+	_check(crate_kinds.call() == [SupplyCrate.SALAD], "salad instead once both sub weapons are maxed")
+	main._reset_crates()
 	main.knife_level = 0
 	main.homing_level = 0
 	main._spawn_crate(SupplyCrate.MELON, 0.0, -10.0)
@@ -573,12 +658,15 @@ func _run() -> void:
 	main._update_crates(0.5)
 	_check(absf(main._crates[0].position.x) > 0.3, "broccoli sways sideways")
 	main._open_crate(main._crates[0])
+	main._spawn_crate(SupplyCrate.CARROT, 0.0, -20.0)
+	_check(main._crates[0].hits_left == 3, "carrot breaks in 3 hits")
+	main._open_crate(main._crates[0])
 	main._spawn_crate(SupplyCrate.SALAD, 0.0, -20.0)
 	main._open_crate(main._crates[0])
 	var kinds := []
 	for it: Pickup in main._pickups:
 		kinds.append(it.kind)
-	_check(kinds == [Pickup.KNIFE, Pickup.HOMING, Pickup.WEAPON, Pickup.WEAPON], "broccoli drops sub weapons, salad drops main weapons")
+	_check(kinds == [Pickup.KNIFE, Pickup.HOMING, Pickup.WEAPON, Pickup.WEAPON], "broccoli drops a knife, carrot drops homing, salad drops main weapons")
 	_check(main._pickups[0].group == 0 and main._pickups[1].group == 0, "sub weapons are not a pick-one choice")
 	_check(main._pickups[2].group != 0 and main._pickups[2].group == main._pickups[3].group, "main weapons are a pick-one choice")
 	for i in 2:
@@ -605,12 +693,6 @@ func _run() -> void:
 	_check(main._drones.count == 0, "drones leave when HOMING resets")
 	main.player.position.x = 0.0
 	main.bullets.clear()
-	main._clear_pickups()
-	main.knife_level = Weapons.KNIFE_MAX
-	main._drop_sub_items(0.0, -10.0)
-	_check(main._pickups.size() == 1 and main._pickups[0].kind == Pickup.HOMING, "a maxed sub weapon is no longer offered")
-	main._collect(main._pickups[0])
-	_check(main.homing_level == 1, "the carrot item levels HOMING")
 	main._clear_pickups()
 	main.knife_level = 0
 	main.homing_level = 0

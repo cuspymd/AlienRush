@@ -7,6 +7,8 @@ const CAPACITY := 4000
 const PUFF_CAPACITY := 512
 const PUFF_TIME := 0.18
 const FLASH_TIME := 0.08
+## 밀려나는 속도 (m/s)
+const PUSH_SPEED := 14.0
 ## 3D 변환 12 + 색상 4
 const STRIDE := 16
 
@@ -21,6 +23,8 @@ var flashes := PackedFloat32Array()
 var waits := PackedFloat32Array()
 ## 좌우 이동 속도 (m/s). 벽에 튕기는 적(도넛)만 쓴다
 var vxs := PackedFloat32Array()
+## 위쪽으로 밀려날 거리 (m). 칼에 맞으면 생기고, 짧은 시간에 나눠 밀려난다
+var pushes := PackedFloat32Array()
 var types := PackedInt32Array()
 ## 교체 삭제로 인덱스가 바뀌어도 유지되는 고유 ID (관통탄 중복 타격 방지 등)
 var ids := PackedInt32Array()
@@ -53,6 +57,7 @@ func _ready() -> void:
 	flashes.resize(CAPACITY)
 	waits.resize(CAPACITY)
 	vxs.resize(CAPACITY)
+	pushes.resize(CAPACITY)
 	types.resize(CAPACITY)
 	ids.resize(CAPACITY)
 	_puff_x.resize(PUFF_CAPACITY)
@@ -146,6 +151,7 @@ func spawn(t: int, x: float, z: float, hp_mult := 1.0) -> void:
 	flashes[count] = 0.0
 	waits[count] = EnemyTypes.WINDUP[t]
 	vxs[count] = 0.0
+	pushes[count] = 0.0
 	if EnemyTypes.BOUNCES[t]:
 		vxs[count] = bounce_speed * randf_range(0.7, 1.3) * (1.0 if randf() < 0.5 else -1.0)
 	types[count] = t
@@ -171,6 +177,7 @@ func remove_at(e: int) -> void:
 		flashes[e] = flashes[last]
 		waits[e] = waits[last]
 		vxs[e] = vxs[last]
+		pushes[e] = pushes[last]
 		types[e] = types[last]
 		ids[e] = ids[last]
 	count -= 1
@@ -202,6 +209,14 @@ func advance(delta: float, speed_mult := 1.0) -> void:
 	_time += delta
 	for e in count:
 		var t := types[e]
+		if pushes[e] > 0.0:
+			# 밀려나는 동안은 전진하지 않는다
+			var step := minf(pushes[e], PUSH_SPEED * delta)
+			pushes[e] -= step
+			zs[e] -= step
+			if flashes[e] > 0.0:
+				flashes[e] -= delta
+			continue
 		if waits[e] > 0.0:
 			waits[e] -= delta
 			if flashes[e] > 0.0:

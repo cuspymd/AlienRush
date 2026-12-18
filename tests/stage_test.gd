@@ -142,12 +142,50 @@ func _run() -> void:
 	_check(is_equal_approx(main._wave_speed_mult(main.wave_index), tuning.final_speed_mult), "6-wave stages also end at the final speed")
 	main._begin_stage(9)
 	tuning.wave_size_mult = 0.5
-	_check(main._wave_size(0) == 55, "wave_size_mult scales wave size (110 -> 55)")
+	_check(main._wave_size(0) == 40, "wave_size_mult scales wave size (80 -> 40)")
 	tuning.wave_size_mult = 1.0
 	tuning.crate_count_add = 2
 	main._begin_stage(0)
 	_check(main._crate_thresholds.size() == int(StageTable.get_stage(0).crates) + 2, "crate_count_add adds crates (+2)")
 	tuning.crate_count_add = 0
+
+	print("[first salad]")
+	main._begin_stage(0)
+	main.wave_index = 0
+	main._begin_wave()
+	_check(main._crates.is_empty(), "wave 1 does not open with a salad right away")
+	main._update_crates(tuning.first_salad_delay - 0.1)
+	_check(main._crates.is_empty(), "it waits a beat")
+	main._update_crates(0.2)
+	_check(main._crates.size() == 1 and main._crates[0].kind == SupplyCrate.SALAD, "then a salad comes early in wave 1")
+	main._spawn_crate_turn()
+	_check(main._crates.size() == 2 and main._crates[1].kind != SupplyCrate.SALAD and main._late_crates.size() == 1, "broccoli and carrot still come at their usual turn")
+	main._reset_crates()
+	main.wave_index = 1
+	main._begin_wave()
+	_check(main._late_crates.is_empty(), "only the first wave has the extra salad")
+
+	print("[horde]")
+	var extra := []
+	for w in main._wave_count():
+		main.enemies.clear()
+		main._horde_debt = 0.0
+		main._hotdog_queue = 0
+		main.wave_index = w
+		for i in 10:
+			main._update_horde(10)
+		var in_field := true
+		var by_type := [0, 0]
+		for e in main.enemies.count:
+			in_field = in_field and absf(main.enemies.xs[e]) <= tuning.field_width * 0.5
+			by_type[1 if main.enemies.types[e] == EnemyTypes.PIZZA else 0] += 1
+		_check(in_field, "wave %d: hordes stay on the field" % (w + 1))
+		extra.append([by_type[0], by_type[1], main._hotdog_queue])
+	_check(extra[0] == [0, 0, 0] and extra[2] == [0, 0, 0], "no horde before wave 4")
+	_check(extra[3].min() > 0, "wave 4 hordes mix jelly, pizza and hot dogs %s" % str(extra[3]))
+	_check(extra[4][0] > extra[3][0] * 1.8 and extra[4][1] > extra[3][1] and extra[4][2] > extra[3][2], "wave 5 is a tsunami %s" % str(extra[4]))
+	main.enemies.clear()
+	main._hotdog_queue = 0
 
 	print("[hot dog pace]")
 	main._begin_stage(0)

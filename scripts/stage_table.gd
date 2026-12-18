@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## 필드:
 ##   title, note   스테이지 시작 배너 문구
-##   waves         웨이브별 적 수 (GameTuning.wave_size_mult가 곱해진다)
+##   waves         웨이브별 적 수. 어느 스테이지나 무기 레벨 1로 시작하므로 첫 웨이브는 60~80으로 적게 둔다 (GameTuning.wave_size_mult가 곱해진다)
 ##   interval      적 4마리분 스폰 간격(초). 큰 패턴은 그만큼 다음 패턴까지 오래 기다린다.
 ##                 (GameTuning.spawn_interval_mult가 곱해진다)
 ##   patterns      출현 패턴 이름 -> 가중치 (main.gd의 _spawn_pattern 참고)
@@ -34,56 +34,56 @@ const STAGES := [
 	},
 	{
 		"title": "Pizza Night", "note": "Shot pizzas drop crumbs. Dodge them!",
-		"waves": [70, 90, 110, 140, 170], "interval": 0.62,
+		"waves": [65, 90, 110, 140, 170], "interval": 0.62,
 		"patterns": {"cluster": 2, "wall": 2}, "mix": {"jelly": 1.0},
 		"speed": 1.03, "crates": 7, "hotdog_every": 3.8, "hotdog_group": 1, "boss": false,
 	},
 	{
 		"title": "Donut Rush", "note": "Donuts bounce off the walls. Dodge them!",
-		"waves": [80, 100, 130, 160, 190], "interval": 0.64,
+		"waves": [70, 100, 130, 160, 190], "interval": 0.64,
 		"patterns": {"cluster": 2, "donut_pack": 2, "scatter": 1}, "mix": {"jelly": 0.8, "donut": 0.2},
 		"speed": 1.05, "crates": 8, "hotdog_every": 3.5, "hotdog_group": 1, "boss": false,
 	},
 	{
 		"title": "Fry Lane", "note": "Fries weave side to side. Lines march in single file.",
-		"waves": [90, 120, 150, 180, 210], "interval": 0.64,
+		"waves": [70, 120, 150, 180, 210], "interval": 0.64,
 		"patterns": {"fries_line": 3, "column": 2, "cluster": 1}, "mix": {"jelly": 1.0},
 		"speed": 1.07, "crates": 8, "hotdog_every": 3.2, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Buffet", "note": "A taste of everything so far.",
-		"waves": [100, 130, 160, 200, 240], "interval": 0.66,
+		"waves": [75, 130, 160, 200, 240], "interval": 0.66,
 		"patterns": {"cluster": 2, "wall": 1, "donut_pack": 1, "fries_line": 1, "scatter": 1},
 		"mix": {"jelly": 0.7, "donut": 0.15, "pizza": 0.15},
 		"speed": 1.1, "crates": 8, "hotdog_every": 3.2, "hotdog_group": 2, "boss": true,
 	},
 	{
 		"title": "Popcorn Party", "note": "Popcorn buckets burst into kernels.",
-		"waves": [80, 105, 135, 165, 195], "interval": 0.72,
+		"waves": [65, 105, 135, 165, 195], "interval": 0.72,
 		"patterns": {"popcorn": 3, "scatter": 2, "cluster": 1}, "mix": {"jelly": 1.0},
 		"speed": 1.12, "crates": 8, "hotdog_every": 3.2, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Midnight Cravings", "note": "Hot dog stampede! Stay on your toes.",
-		"waves": [90, 110, 140, 170, 200, 225], "interval": 0.75,
+		"waves": [70, 110, 140, 170, 200, 225], "interval": 0.75,
 		"patterns": {"column": 2, "cluster": 2}, "mix": {"jelly": 0.85, "donut": 0.15},
 		"speed": 1.15, "crates": 9, "hotdog_every": 2.8, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Fast Food Lane", "note": "Fries behind pizza walls.",
-		"waves": [100, 120, 150, 180, 210, 240], "interval": 0.72,
+		"waves": [75, 120, 150, 180, 210, 240], "interval": 0.72,
 		"patterns": {"fries_line": 2, "wall": 2, "cluster": 1}, "mix": {"jelly": 0.8, "donut": 0.2},
 		"speed": 1.18, "crates": 9, "hotdog_every": 3.0, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Dessert Storm", "note": "Donuts and popcorn, everywhere.",
-		"waves": [105, 130, 160, 195, 225, 255], "interval": 0.72,
+		"waves": [75, 130, 160, 195, 225, 255], "interval": 0.72,
 		"patterns": {"donut_pack": 2, "popcorn": 2, "wall": 1, "scatter": 1}, "mix": {"jelly": 1.0},
 		"speed": 1.2, "crates": 9, "hotdog_every": 3.0, "hotdog_group": 2, "boss": false,
 	},
 	{
 		"title": "Final Feast", "note": "The last stand before your goal weight.",
-		"waves": [110, 140, 170, 210, 250, 285], "interval": 0.70,
+		"waves": [80, 140, 170, 210, 250, 285], "interval": 0.70,
 		"patterns": {"cluster": 1, "scatter": 1, "wall": 1, "column": 1, "donut_pack": 1, "fries_line": 1, "popcorn": 1},
 		"mix": {"jelly": 0.7, "donut": 0.15, "pizza": 0.15},
 		"speed": 1.25, "crates": 9, "hotdog_every": 2.6, "hotdog_group": 2, "boss": true,

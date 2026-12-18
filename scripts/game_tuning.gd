@@ -92,6 +92,14 @@ extends Resource
 @export_range(1, 10, 1) var start_stage := 1
 ## 웨이브별 적 수 배율. 다음 웨이브부터 적용
 @export_range(0.1, 3.0, 0.05) var wave_size_mult := 1.0
+## 이 웨이브부터 적 떼(젤리, 피자, 핫도그)가 덤으로 몰려온다 (1부터 셈). 무기가 세진 뒤에 쓸어버리는 느낌을 준다
+@export_range(1, 7, 1) var horde_wave := 4
+## 덤으로 나오는 적의 몫. 그 웨이브의 적 수에 곱하는 비율 (0.8이면 80% 더)
+@export_range(0.0, 3.0, 0.1) var horde_ratio := 0.8
+## horde_wave 다음 웨이브부터는 쓰나미다. 필드를 뒤덮는 큰 떼로 오고 비율도 이 값을 쓴다
+@export_range(0.0, 5.0, 0.1) var tsunami_ratio := 2.0
+## 마지막 스테이지에서 위 두 비율에 곱하는 값. 스테이지 1(1.0)부터 고르게 줄어든다. 뒤 스테이지는 적이 이미 빠르고 많다
+@export_range(0.0, 1.0, 0.05) var horde_last_stage_mult := 0.5
 ## 스폰 간격 배율. 작을수록 빽빽하다
 @export_range(0.25, 3.0, 0.05) var spawn_interval_mult := 1.0
 @export_range(1, 20, 1) var cluster_min := 2
@@ -117,6 +125,8 @@ extends Resource
 @export_range(1, 60, 1) var crate_hits := 8
 ## 내려오는 속도 (m/s). 수박은 1.4배. 비교: 젤리는 첫 웨이브에서 4m/s
 @export_range(0.2, 10.0, 0.1) var crate_speed := 3.0
+## 첫 웨이브가 시작되고 샐러드가 나올 때까지의 시간 (초)
+@export_range(0.0, 10.0, 0.5) var first_salad_delay := 2.5
 ## 브로콜리와 당근이 이어서 나오는 시간 차 (초, ±20%)
 @export_range(0.0, 10.0, 0.5) var crate_pair_delay := 3.5
 ## 부수지 못하고 방어선에 닿았을 때 내려가는 칼로리

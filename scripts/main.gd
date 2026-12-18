@@ -42,6 +42,8 @@ var kills := 0
 var kcal_blocked := 0
 ## 이번 스테이지에서 먹은 양 합계. god 모드에서도 센다 (밸런스 측정용)
 var eaten_total := 0
+## 이번 스테이지에서 웨이브마다 먹은 양 (밸런스 측정용)
+var _eaten_by_wave := PackedInt32Array()
 
 ## 현재 스테이지 데이터 (StageTable.STAGES의 한 항목)
 var _stage: Dictionary = {}
@@ -102,6 +104,8 @@ var _next_water := 0
 var _bomb_thresholds := PackedInt32Array()
 var _next_bomb := 0
 var _hotdog_timer := 0.0
+## 아직 내보내지 않은 덤 적의 몫 (_update_horde)
+var _horde_debt := 0.0
 ## 시차를 두고 나올 핫도그 수와 다음 핫도그까지 남은 시간
 var _hotdog_queue := 0
 var _hotdog_gap := 0.0
@@ -296,6 +300,8 @@ func _begin_stage(index: int) -> void:
 	kills = 0
 	kcal_blocked = 0
 	eaten_total = 0
+	_eaten_by_wave.resize(_wave_count())
+	_eaten_by_wave.fill(0)
 	_stage_time = 0.0
 	_items_taken = 0
 	_stun_timer = 0.0
@@ -303,6 +309,7 @@ func _begin_stage(index: int) -> void:
 	_hotdog_timer = float(_stage.hotdog_every) * tuning.hotdog_every_mult * 0.5
 	_hotdog_queue = 0
 	_hotdog_gap = 0.0
+	_horde_debt = 0.0
 	player.position.x = 0.0
 	_reset_crates()
 	_gauge.set_value(0, tuning.base_hp, true)
@@ -362,6 +369,8 @@ func _begin_wave() -> void:
 		_spawned_total += _wave_size(i)
 	_spawn_timer = 0.0
 	_sfx.play("wave")
+	if wave_index == 0:
+		_queue_first_salad()
 
 
 func _update_wave_state(delta: float) -> void:
@@ -393,8 +402,8 @@ func _clear_stage() -> void:
 	_sfx.play("clear" if stage_index + 1 < StageTable.COUNT else "victory")
 	_crumbs.clear()
 	if _one_stage:
-		print("[result] stage=%d eaten=%d time=%.0f items=%d weapon=%s lv=%d knife=%d homing=%d bombs_left=%d healed=%d hp=%d" % [
-			stage_index + 1, eaten_total, _stage_time, _items_taken, Weapons.NAMES[weapon], weapon_level, knife_level, homing_level, bombs, healed_total, hp])
+		print("[result] stage=%d eaten=%d time=%.0f items=%d weapon=%s lv=%d knife=%d homing=%d bombs_left=%d healed=%d hp=%d waves=%s" % [
+			stage_index + 1, eaten_total, _stage_time, _items_taken, Weapons.NAMES[weapon], weapon_level, knife_level, homing_level, bombs, healed_total, hp, "/".join(Array(_eaten_by_wave))])
 		get_tree().quit()
 	# 남은 건강 몬스터는 치운다 (클리어 배너 중에 열리지 않게). 떨어지는 아이템은 계속 먹을 수 있다.
 	for crate in _crates:
@@ -414,6 +423,7 @@ func _update_spawning(delta: float) -> void:
 		_spawn_timer += float(_stage.interval) * tuning.spawn_interval_mult * float(n) / 4.0
 		to_spawn = maxi(to_spawn - n, 0)
 		_spawned_total += n
+		_update_horde(n)
 		while _next_crate < _crate_thresholds.size() and _spawned_total >= _crate_thresholds[_next_crate]:
 			_next_crate += 1
 			_spawn_crate_turn()
@@ -499,6 +509,47 @@ func _spawn_pattern(pattern: String) -> int:
 				enemies.spawn(_pick_type(), x, z0 - _rng.randf_range(0.0, 1.5), hpm)
 			n = cnt
 	return n
+
+
+## 덤으로 오는 떼의 구성: 젤리, 피자, 핫도그 수. 피자는 떼 한가운데에 두어, 터지면 주위를 함께 쓸어버린다
+const HORDE := [10, 1, 1]
+const TSUNAMI := [18, 3, 2]
+
+
+func _is_tsunami(wave: int) -> bool:
+	return wave >= tuning.horde_wave and tuning.tsunami_ratio > 0.0
+
+
+## 뒤 웨이브(horde_wave부터)에는 적 n마리가 나올 때마다 정해진 비율만큼 적을 덤으로 낸다.
+## 조금씩 흘리지 않고 모아서 빽빽한 떼로 내보내, 세진 무기로 한꺼번에 쓸어버리게 한다.
+## 그다음 웨이브부터는 필드를 뒤덮는 쓰나미가 된다. 웨이브의 적 수와 길이는 그대로다.
+func _update_horde(n: int) -> void:
+	if wave_index < tuning.horde_wave - 1:
+		return
+	var tsunami := _is_tsunami(wave_index)
+	var group: Array = TSUNAMI if tsunami else HORDE
+	# 피자는 웨이브 몫과 같이 3마리분으로 센다
+	var cost := float(group[0] + group[1] * 3 + group[2])
+	var stage_mult := lerpf(1.0, tuning.horde_last_stage_mult, float(stage_index) / float(StageTable.COUNT - 1))
+	_horde_debt += float(n) * stage_mult * (tuning.tsunami_ratio if tsunami else tuning.horde_ratio)
+	while _horde_debt >= cost:
+		_horde_debt -= cost
+		_spawn_horde(group, 3.8 if tsunami else 1.4, 4.0 if tsunami else 2.5)
+
+
+## 좌우 ±spread, 앞뒤 depth 안에 젤리와 피자를 흩뿌리고 핫도그는 시차를 두고 뒤따르게 한다
+func _spawn_horde(group: Array, spread: float, depth: float) -> void:
+	var limit := tuning.field_width * 0.5 - 0.4
+	var cx := _rng.randf_range(spread - limit, limit - spread)
+	for i: int in group[0]:
+		enemies.spawn(EnemyTypes.JELLY, cx + _rng.randf_range(-spread, spread),
+				tuning.spawn_z - _rng.randf_range(0.0, depth), tuning.enemy_hp_mult)
+	for i: int in group[1]:
+		# 피자끼리는 떨어뜨려 벽이 되지 않게 한다
+		var slot := spread * 2.0 / float(group[1])
+		var x := cx - spread + slot * (float(i) + _rng.randf_range(0.3, 0.7))
+		enemies.spawn(EnemyTypes.PIZZA, x, tuning.spawn_z - depth * _rng.randf_range(0.2, 0.6), tuning.enemy_hp_mult)
+	_hotdog_queue += int(group[2])
 
 
 ## 핫도그(돌격형): 웨이브 스폰 중 일정 간격으로 따로 나온다. 한 무리라도 동시에 나오지 않고
@@ -688,6 +739,7 @@ func _steer_homing(delta: float) -> void:
 func _damage_line(amount: int, x: float, z: float) -> void:
 	_shake = 0.3
 	eaten_total += amount
+	_eaten_by_wave[clampi(wave_index, 0, _wave_count() - 1)] += amount
 	_gauge.bump()
 	_sfx.play("eat")
 	_popups.spawn(x, z, "+%d" % amount, Color(1.0, 0.3, 0.28), 1.3)
@@ -764,6 +816,14 @@ func _spawn_crate_turn() -> void:
 		else:
 			_late_crates.append(Vector3(kinds[i], x, tuning.crate_pair_delay * _rng.randf_range(0.8, 1.2)))
 		side = -side
+
+
+## 무기가 가장 약한 첫 웨이브를 넘기기 쉽게, 등장 차례와 별개로 샐러드(메인 무기)를 웨이브 초반에 하나 더 낸다
+func _queue_first_salad() -> void:
+	if _crate_thresholds.is_empty():
+		return
+	var limit := tuning.field_width * 0.5 - 1.5
+	_late_crates.append(Vector3(SupplyCrate.SALAD, _rng.randf_range(-limit, limit), tuning.first_salad_delay))
 
 
 ## 아직 최고 레벨이 아닌 보조 무기를 주는 몬스터 종류
@@ -1530,6 +1590,8 @@ func _update_hud() -> void:
 				var next_speed := _wave_speed_mult(wave_index + 1)
 				if next_speed > _wave_speed_mult(wave_index) + 0.01:
 					sub = "SPEED UP!  x%.1f" % next_speed
+				if _is_tsunami(wave_index + 1):
+					sub = "FOOD TSUNAMI!\n" + sub
 		_:
 			if _debug_paused:
 				center_label.text = "PAUSED"

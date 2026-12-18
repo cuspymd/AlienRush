@@ -6,7 +6,7 @@ extends Node3D
 ##           하나를 먹으면 나머지는 사라진다(group). 좌우 이동만으로 계열을 고를 수 있게 하기 위해서다.
 ##   POWER   P 아이템. P 칸을 하나 채운다. 다 차면 무기 레벨 +1, 최고 레벨이면 RUSH.
 ##   WATER   물병. 칼로리 게이지를 낮춘다.
-##   KNIFE   칼. 보조 무기 칼질 오라 레벨 +1.
+##   KNIFE   칼. 보조 무기 칼질 오라 레벨 +1. 보조 무기는 교체가 아니라 더해지므로 칼과 당근을 둘 다 먹을 수 있다.
 ##   HOMING  당근. 보조 무기 유도탄 레벨 +1.
 ##   BOMB    폭탄 하나. 원할 때 터뜨려 필드의 적을 쓸어버린다.
 
@@ -102,9 +102,9 @@ func _refresh() -> void:
 		WATER:
 			_label.text = "WATER"
 		KNIFE:
-			_label.text = "KNIFE"
+			_label.text = "+KNIFE"
 		HOMING:
-			_label.text = "HOMING"
+			_label.text = "+HOMING"
 		BOMB:
 			_label.text = "BOMB"
 			# 검은 공에 주황 글씨

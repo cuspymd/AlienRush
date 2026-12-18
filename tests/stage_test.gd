@@ -186,6 +186,35 @@ func _run() -> void:
 	main._begin_stage(0)
 	_check(main._crumbs.count == 0, "crumbs are cleared with the stage")
 
+	print("[sfx]")
+	var sfx: Sfx = main._sfx
+	var missing := []
+	for key: String in Sfx.SOUNDS:
+		if not sfx.has_sound(key):
+			missing.append(key)
+	_check(missing.is_empty(), "every sound has a WAV (missing: %s)" % str(missing))
+	var used := RegEx.create_from_string("_sfx\\.play\\(([^\\n]*)\\)")
+	var quoted := RegEx.create_from_string("\"([a-z_]+)\"")
+	var names := {}
+	for m in used.search_all(FileAccess.get_file_as_string("res://scripts/main.gd")):
+		for q in quoted.search_all(m.get_string(1)):
+			names[q.get_string(1)] = true
+	var unknown := names.keys().filter(func(k: String) -> bool: return not Sfx.SOUNDS.has(k))
+	_check(unknown.is_empty() and names.size() == Sfx.SOUNDS.size(), "main.gd plays every sound and no unknown one (%d/%d)" % [names.size(), Sfx.SOUNDS.size()])
+	var playing := func() -> int:
+		return sfx._voices.filter(func(v: AudioStreamPlayer) -> bool: return v.playing).size()
+	sfx.muted = true
+	sfx.play("bomb")
+	_check(playing.call() == 0, "muted means silent")
+	sfx.muted = false
+	sfx._last.clear()
+	sfx.play("bomb")
+	sfx.play("bomb")
+	_check(playing.call() == 1, "the same sound does not pile up")
+	sfx.muted = true
+	for v in sfx._voices:
+		v.stop()
+
 	print("[pizza blast]")
 	main._begin_stage(0)
 	main.enemies.clear()
@@ -408,7 +437,6 @@ func _run() -> void:
 	main.enemies.clear()
 	main.enemies.spawn(EnemyTypes.JELLY, 1.8, -10.0)
 	main.player.position.x = 0.0
-	main._volley = 1
 	main._fire_homing()
 	var vx0: float = main.bullets.vxs[0]
 	for i in 30:
@@ -419,7 +447,6 @@ func _run() -> void:
 	main.bullets.clear()
 	main.enemies.clear()
 	main.enemies.spawn(EnemyTypes.JELLY, 4.5, -10.0)
-	main._volley = 1
 	main._fire_homing()
 	var mx: float = main.bullets.xs[0]
 	main._steer_homing(0.05)
@@ -552,10 +579,35 @@ func _run() -> void:
 	for it: Pickup in main._pickups:
 		kinds.append(it.kind)
 	_check(kinds == [Pickup.KNIFE, Pickup.HOMING, Pickup.WEAPON, Pickup.WEAPON], "broccoli drops sub weapons, salad drops main weapons")
-	_check(main._pickups[0].group == main._pickups[1].group and main._pickups[1].group != main._pickups[2].group, "each one is its own choice group")
+	_check(main._pickups[0].group == 0 and main._pickups[1].group == 0, "sub weapons are not a pick-one choice")
+	_check(main._pickups[2].group != 0 and main._pickups[2].group == main._pickups[3].group, "main weapons are a pick-one choice")
+	for i in 2:
+		main._pickups[0].position = Vector3(main.player.position.x, 0.0, tuning.player_z)
+		main._update_pickups(0.0)
+	_check(main.knife_level == 1 and main.homing_level == 1, "both sub weapons can be picked up and add up")
+	main.weapon = Weapons.SPREAD
+	for it: Pickup in main._pickups:
+		if it.weapon == Weapons.LASER:
+			it.position = Vector3(main.player.position.x, 0.0, tuning.player_z)
+	main._update_pickups(0.0)
+	_check(main.weapon == Weapons.LASER and main.knife_level == 1 and main.homing_level == 1, "switching the main weapon keeps the sub weapons")
+	for lv in range(1, Weapons.HOMING_MAX + 1):
+		main.homing_level = lv
+		main.bullets.clear()
+		main._fire_homing()
+		_check(main.bullets.count == Weapons.HOMING_DRONES[lv - 1] and main._drones.count == main.bullets.count, "HOMING Lv%d: one missile per side drone" % lv)
+	main.player.position.x = 4.0
+	for i in 120:
+		main._drones.follow(1.0 / 60.0, 4.0, tuning.player_z, main._drone_limit())
+	_check(absf(main._drones.drone_position(1).x - 3.05) < 0.05 and main._drones.drone_position(0).x <= tuning.field_width * 0.5, "drones follow the player and stay on the field")
+	main.homing_level = 0
+	main._place_drones()
+	_check(main._drones.count == 0, "drones leave when HOMING resets")
+	main.player.position.x = 0.0
+	main.bullets.clear()
 	main._clear_pickups()
 	main.knife_level = Weapons.KNIFE_MAX
-	main._drop_sub_choice(0.0, -10.0)
+	main._drop_sub_items(0.0, -10.0)
 	_check(main._pickups.size() == 1 and main._pickups[0].kind == Pickup.HOMING, "a maxed sub weapon is no longer offered")
 	main._collect(main._pickups[0])
 	_check(main.homing_level == 1, "the carrot item levels HOMING")

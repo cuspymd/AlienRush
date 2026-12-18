@@ -11,6 +11,8 @@ extends Resource
 @export var player_z := 0.0
 
 @export_group("Player")
+## 효과음 크기 (0이면 끔). 게임 중에는 M 키로 켜고 끈다
+@export_range(0.0, 1.0, 0.05) var sfx_volume := 0.8
 ## 필드 끝에서 끝까지 약 1.2초 (10m / 1.2s)
 @export_range(2.0, 20.0, 0.1) var move_speed := 8.3
 ## 재시작 시 적용
